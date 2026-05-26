@@ -53,11 +53,15 @@ branch 命名は以下のどちらかに固定する。
 
 ### 初回のみの手順
 
-1. `main` から `feature/bootstrap-mvp1-foundation` を切る
+remote に `main` がまだ存在しない場合、最初の 1 回だけ例外扱いとする。
+
+1. `feature/bootstrap-mvp1-foundation` を切る
 2. 現在の土台一式をその branch に commit する
-3. `origin` へ push する
-4. `main` 向けの最初の PR を作る
-5. review 後に squash merge する
+3. 同じ commit を `origin/main` に push して、remote の基準 branch を作る
+4. bootstrap branch も残して push する
+5. 以後は通常の `feature/fix branch -> PR -> squash merge` に移行する
+
+つまり、`remote main が未作成` という初期条件に限り、最初の bootstrap commit だけは `main` 初期化用として直接入る。
 
 この bootstrap 完了後は、通常の Issue 単位運用に移行する。
 
