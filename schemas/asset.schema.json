@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pixel-showcase-engine.dev/schemas/asset.schema.json",
+  "title": "Pixel Showcase Engine Asset",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assetId",
+    "label",
+    "type",
+    "glb",
+    "buildType",
+    "pixelWidth",
+    "pixelHeight",
+    "pixelDepth",
+    "origin",
+    "orientation",
+    "renderType",
+    "snap"
+  ],
+  "properties": {
+    "assetId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "character",
+        "foreground",
+        "background",
+        "ground",
+        "fx",
+        "ui"
+      ]
+    },
+    "glb": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "dotplatepro-json",
+        "gltf"
+      ]
+    },
+    "buildType": {
+      "type": "string",
+      "enum": [
+        "merged-plate",
+        "voxel"
+      ]
+    },
+    "pixelWidth": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "pixelHeight": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "pixelDepth": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "origin": {
+      "type": "string",
+      "const": "bottom-center"
+    },
+    "orientation": {
+      "type": "string",
+      "const": "stage-front"
+    },
+    "renderType": {
+      "type": "string",
+      "enum": [
+        "opaque",
+        "translucent"
+      ]
+    },
+    "snap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "z": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  }
+}

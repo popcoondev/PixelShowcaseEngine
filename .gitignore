@@ -1,0 +1,41 @@
+# OS
+.DS_Store
+
+# Editors
+.idea/
+.vscode/
+
+# Logs
+*.log
+
+# Environment
+.env
+.env.*
+
+# Node / web
+node_modules/
+dist/
+build/
+coverage/
+.next/
+.nuxt/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Native / compiled
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Archives
+*.zip
+*.tar
+*.gz

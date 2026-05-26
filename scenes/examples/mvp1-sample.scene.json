@@ -1,0 +1,132 @@
+{
+  "sceneId": "mvp1_stage_sample",
+  "title": "MVP1 Stage Sample",
+  "defaultShot": "main",
+  "environment": {
+    "backgroundImage": "backgrounds/showcase-panel-sample.png",
+    "backgroundMode": "image"
+  },
+  "ground": {
+    "enabled": true,
+    "width": 180,
+    "depth": 132,
+    "baseY": 0,
+    "plateFloat": 2
+  },
+  "objects": [
+    {
+      "id": "hero",
+      "asset": "eliot01_dp",
+      "position": [
+        0,
+        2,
+        0
+      ],
+      "orientation": "stage-front",
+      "layer": "main",
+      "visible": true
+    },
+    {
+      "id": "front_grass_left",
+      "asset": "grass_frame01",
+      "position": [
+        -26,
+        2,
+        18
+      ],
+      "orientation": "stage-front",
+      "layer": "foreground",
+      "visible": true
+    },
+    {
+      "id": "front_grass_right",
+      "asset": "grass_frame01",
+      "position": [
+        24,
+        2,
+        14
+      ],
+      "orientation": "stage-front",
+      "layer": "foreground",
+      "visible": true
+    }
+  ],
+  "shots": {
+    "main": {
+      "camera": {
+        "position": [
+          0,
+          26,
+          126
+        ],
+        "target": [
+          0,
+          18,
+          0
+        ],
+        "fov": 16,
+        "allowLightPan": true,
+        "allowLightZoom": true,
+        "allowParallax": true
+      },
+      "lighting": {
+        "directional": {
+          "intensity": 1.28,
+          "position": [
+            48,
+            82,
+            54
+          ],
+          "castShadow": true
+        },
+        "ambient": {
+          "intensity": 0.62
+        }
+      },
+      "dof": {
+        "enabled": true,
+        "focusDistance": 126,
+        "focusObject": "hero",
+        "blurStrength": 0.12
+      }
+    },
+    "dramatic": {
+      "camera": {
+        "position": [
+          20,
+          18,
+          72
+        ],
+        "target": [
+          2,
+          18,
+          2
+        ],
+        "fov": 10,
+        "allowLightPan": true,
+        "allowLightZoom": true,
+        "allowParallax": true
+      },
+      "lighting": {
+        "directional": {
+          "intensity": 1.42,
+          "position": [
+            18,
+            70,
+            30
+          ],
+          "castShadow": true
+        },
+        "ambient": {
+          "intensity": 0.36
+        }
+      },
+      "dof": {
+        "enabled": true,
+        "focusDistance": 74,
+        "focusObject": "hero",
+        "blurStrength": 0.24
+      }
+    }
+  }
+}

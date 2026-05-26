@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0"
+    />
+    <title>Pixel Showcase Engine</title>
+    <style>
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background: #090909;
+        color: #f5e8c7;
+        font-family: system-ui, sans-serif;
+      }
+
+      #root {
+        min-height: 100vh;
+      }
+
+      .boot-panel {
+        position: fixed;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        z-index: 99999;
+        margin: 0 auto;
+        width: min(560px, calc(100vw - 32px));
+        border: 1px solid rgba(241, 200, 123, 0.28);
+        border-radius: 16px;
+        padding: 20px;
+        background: rgba(20, 16, 12, 0.94);
+        box-sizing: border-box;
+      }
+
+      .boot-panel h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+      }
+
+      .boot-panel p {
+        margin: 0 0 10px;
+        line-height: 1.5;
+        color: #d8ccb2;
+      }
+
+      .boot-error {
+        margin-top: 12px;
+        padding: 12px;
+        border-radius: 12px;
+        background: rgba(110, 26, 26, 0.72);
+        color: #fff0f0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <aside id="boot-panel" class="boot-panel">
+      <h1>Pixel Showcase Engine を読み込み中</h1>
+      <p>5秒以上この表示のままなら、起動エラーを下に表示します。</p>
+      <div id="boot-error" class="boot-error" hidden></div>
+    </aside>
+    <script>
+      (function () {
+        const bootError = document.getElementById("boot-error");
+        const bootPanel = document.getElementById("boot-panel");
+        const showError = (label, detail) => {
+          window.__bootLastError = { label, detail: String(detail ?? "") };
+          if (!bootError) return;
+          bootError.hidden = false;
+          bootError.textContent = label + "\n" + detail;
+        };
+        window.__showBootError = showError;
+
+        const markBootReady = () => {
+          if (!bootPanel) return;
+          bootPanel.hidden = true;
+          document.documentElement.dataset.bootReady = "1";
+        };
+        window.__markBootReady = markBootReady;
+
+        const hasVisibleUi = () => {
+          const root = document.getElementById("root");
+          if (!root) return false;
+          return root.childElementCount > 0 || root.textContent.trim().length > 0;
+        };
+
+        const hidePanelIfReady = () => {
+          if (!bootPanel) return;
+          if (hasVisibleUi()) {
+            markBootReady();
+          }
+        };
+
+        window.addEventListener("error", (event) => {
+          showError("Runtime error", event.message || String(event.error || "unknown error"));
+        });
+
+        window.addEventListener("unhandledrejection", (event) => {
+          const reason = event.reason instanceof Error ? event.reason.stack || event.reason.message : String(event.reason);
+          showError("Unhandled promise rejection", reason);
+        });
+
+        window.setTimeout(() => {
+          const root = document.getElementById("root");
+          if (!root) return;
+          if (document.documentElement.dataset.bootReady === "1") {
+            return;
+          }
+          if (!hasVisibleUi()) {
+            showError("Boot timeout", "UI が描画されていません。script の起動失敗か asset 読み込み失敗の可能性があります。");
+          }
+        }, 5000);
+
+        window.setInterval(hidePanelIfReady, 1000);
+      })();
+    </script>
+    <script type="module">
+      import("/viewer/main.tsx").catch((error) => {
+        window.__showBootError?.(
+          "Module import error",
+          error?.stack || error?.message || String(error)
+        );
+      });
+    </script>
+  </body>
+</html>

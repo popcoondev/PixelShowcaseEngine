@@ -1,0 +1,72 @@
+[
+  {
+    "assetId": "eliot01",
+    "label": "Character Plate Sample",
+    "type": "character",
+    "glb": "/assets/characters/eliot01.gltf",
+    "source": "gltf",
+    "buildType": "merged-plate",
+    "pixelWidth": 22,
+    "pixelHeight": 34,
+    "pixelDepth": 18,
+    "origin": "bottom-center",
+    "orientation": "stage-front",
+    "renderType": "opaque",
+    "snap": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+    },
+    "tags": [
+      "hero",
+      "mvp1"
+    ]
+  },
+  {
+    "assetId": "grass_frame01",
+    "label": "Foreground Frame Sample",
+    "type": "foreground",
+    "glb": "/assets/foreground/grass_frame01.gltf",
+    "source": "gltf",
+    "buildType": "merged-plate",
+    "pixelWidth": 30,
+    "pixelHeight": 12,
+    "pixelDepth": 8,
+    "origin": "bottom-center",
+    "orientation": "stage-front",
+    "renderType": "opaque",
+    "snap": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+    },
+    "tags": [
+      "foreground",
+      "frame"
+    ]
+  },
+  {
+    "assetId": "eliot01_dp",
+    "label": "Character Plate via dotplatepro JSON",
+    "type": "character",
+    "glb": "/assets/dotplatepro/eliot01_dp.dp.json",
+    "source": "dotplatepro-json",
+    "buildType": "voxel",
+    "pixelWidth": 22,
+    "pixelHeight": 34,
+    "pixelDepth": 18,
+    "origin": "bottom-center",
+    "orientation": "stage-front",
+    "renderType": "opaque",
+    "snap": {
+      "x": 1,
+      "y": 1,
+      "z": 1
+    },
+    "tags": [
+      "hero",
+      "dotplatepro",
+      "mvp1"
+    ]
+  }
+]

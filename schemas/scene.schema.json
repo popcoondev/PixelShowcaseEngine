@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pixel-showcase-engine.dev/schemas/scene.schema.json",
+  "title": "Pixel Showcase Engine Scene",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sceneId",
+    "title",
+    "defaultShot",
+    "environment",
+    "ground",
+    "objects",
+    "shots"
+  ],
+  "properties": {
+    "sceneId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "defaultShot": {
+      "type": "string",
+      "minLength": 1
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backgroundImage"
+      ],
+      "properties": {
+        "backgroundImage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ceilingImage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "backgroundMode": {
+          "type": "string",
+          "enum": [
+            "image",
+            "plane-layers"
+          ],
+          "default": "image"
+        }
+      }
+    },
+    "ground": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "width",
+        "depth",
+        "baseY",
+        "plateFloat"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baseY": {
+          "type": "number"
+        },
+        "plateFloat": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/objectPlacement"
+      }
+    },
+    "shots": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "$ref": "./shot.schema.json"
+      }
+    }
+  },
+  "$defs": {
+    "vec3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "objectPlacement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "asset",
+        "position",
+        "orientation",
+        "layer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "position": {
+          "$ref": "#/$defs/vec3"
+        },
+        "orientation": {
+          "type": "string",
+          "const": "stage-front"
+        },
+        "layer": {
+          "type": "string",
+          "enum": [
+            "background",
+            "ground",
+            "object",
+            "ui",
+            "fx",
+            "foreground",
+            "main"
+          ]
+        },
+        "visible": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  }
+}

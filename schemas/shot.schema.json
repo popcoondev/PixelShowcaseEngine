@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pixel-showcase-engine.dev/schemas/shot.schema.json",
+  "title": "Pixel Showcase Engine Shot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "camera",
+    "lighting",
+    "dof"
+  ],
+  "properties": {
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position",
+        "target",
+        "fov"
+      ],
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/vec3"
+        },
+        "target": {
+          "$ref": "#/$defs/vec3"
+        },
+        "fov": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "allowLightPan": {
+          "type": "boolean",
+          "default": true
+        },
+        "allowLightZoom": {
+          "type": "boolean",
+          "default": true
+        },
+        "allowParallax": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "lighting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "directional",
+        "ambient"
+      ],
+      "properties": {
+        "directional": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "intensity",
+            "position",
+            "castShadow"
+          ],
+          "properties": {
+            "intensity": {
+              "type": "number",
+              "minimum": 0
+            },
+            "position": {
+              "$ref": "#/$defs/vec3"
+            },
+            "castShadow": {
+              "type": "boolean"
+            }
+          }
+        },
+        "ambient": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "intensity"
+          ],
+          "properties": {
+            "intensity": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "dof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "focusDistance",
+        "blurStrength"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "focusDistance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "focusObject": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blurStrength": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "$defs": {
+    "vec3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    }
+  }
+}
