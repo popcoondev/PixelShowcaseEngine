@@ -19,7 +19,12 @@ const mimeTypes = {
 function sendFile(res, filePath) {
   const ext = extname(filePath);
   const contentType = mimeTypes[ext] ?? "application/octet-stream";
-  res.writeHead(200, { "Content-Type": contentType });
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    Pragma: "no-cache",
+    Expires: "0"
+  });
   createReadStream(filePath).pipe(res);
 }
 

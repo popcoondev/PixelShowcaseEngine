@@ -9,6 +9,7 @@ export type AssetType =
 export type RenderType = "opaque" | "translucent";
 export type BuildType = "merged-plate" | "voxel";
 export type Orientation = "stage-front";
+export type MaterialPreset = "default" | "plastic" | "metal" | "mirror";
 export type Layer =
   | "background"
   | "ground"
@@ -45,9 +46,11 @@ export interface SceneObjectPlacement {
   id: string;
   asset: string;
   position: Vec3;
+  rotationY?: number;
   orientation: Orientation;
   layer: Layer;
   visible?: boolean;
+  materialPreset?: MaterialPreset;
 }
 
 export interface ShotDefinition {
@@ -73,6 +76,7 @@ export interface ShotDefinition {
     enabled: boolean;
     focusDistance: number;
     focusObject?: string;
+    focusPoint?: Vec3;
     blurStrength: number;
   };
 }
@@ -83,6 +87,7 @@ export interface SceneDefinition {
   defaultShot: string;
   environment: {
     backgroundImage: string;
+    stageBackdropImage?: string;
     ceilingImage?: string;
     backgroundMode?: "image" | "plane-layers";
   };

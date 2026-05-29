@@ -108,6 +108,9 @@
           "type": "string",
           "minLength": 1
         },
+        "focusPoint": {
+          "$ref": "#/$defs/vec3"
+        },
         "blurStrength": {
           "type": "number",
           "minimum": 0

@@ -34,8 +34,10 @@
       ],
       "properties": {
         "backgroundImage": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
+        },
+        "stageBackdropImage": {
+          "type": "string"
         },
         "ceilingImage": {
           "type": "string",
@@ -130,6 +132,10 @@
         "position": {
           "$ref": "#/$defs/vec3"
         },
+        "rotationY": {
+          "type": "number",
+          "default": 0
+        },
         "orientation": {
           "type": "string",
           "const": "stage-front"
@@ -149,6 +155,15 @@
         "visible": {
           "type": "boolean",
           "default": true
+        },
+        "materialPreset": {
+          "type": "string",
+          "enum": [
+            "default",
+            "plastic",
+            "metal",
+            "mirror"
+          ]
         }
       }
     }

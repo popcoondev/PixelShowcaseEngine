@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { StagePreview } from "../ui/StagePreview";
-import {
-  loadAssetLibrary,
-  loadSampleSceneForPath
-} from "../runtime/scene/loadSampleScene";
+import * as sampleSceneModule from "../runtime/scene/loadSampleScene";
 import {
   resolveSceneRuntime,
   resolveShotSelection
@@ -12,6 +9,7 @@ import type {
   AssetMetadata,
   AssetType,
   Layer,
+  MaterialPreset,
   SceneObjectPlacement,
   ShotDefinition
 } from "../runtime/scene/types";
@@ -28,7 +26,33 @@ interface EditorDraft extends EditorSnapshot {
   savedAt: string;
 }
 
+const loadSampleSceneForPath =
+  "loadSampleSceneForPath" in sampleSceneModule &&
+  typeof sampleSceneModule.loadSampleSceneForPath === "function"
+    ? sampleSceneModule.loadSampleSceneForPath
+    : "default" in sampleSceneModule &&
+        sampleSceneModule.default &&
+        typeof sampleSceneModule.default.loadSampleSceneForPath === "function"
+      ? sampleSceneModule.default.loadSampleSceneForPath
+      : (() => {
+          throw new Error("loadSampleSceneForPath export が見つかりません");
+        });
+
+const loadAssetLibrary =
+  "loadAssetLibrary" in sampleSceneModule &&
+  typeof sampleSceneModule.loadAssetLibrary === "function"
+    ? sampleSceneModule.loadAssetLibrary
+    : "default" in sampleSceneModule &&
+        sampleSceneModule.default &&
+        typeof sampleSceneModule.default.loadAssetLibrary === "function"
+      ? sampleSceneModule.default.loadAssetLibrary
+      : (() => {
+          throw new Error("loadAssetLibrary export が見つかりません");
+        });
+
 const EDITOR_DRAFT_KEY = "pixel-showcase-engine/editor-draft";
+const MOBILE_EDITOR_MEDIA_QUERY =
+  "(max-width: 760px)";
 
 function movePlacement(
   placements: SceneObjectPlacement[],
@@ -66,6 +90,21 @@ function setPlacementPosition(
   );
 }
 
+function updatePlacementRotation(
+  placements: SceneObjectPlacement[],
+  placementId: string,
+  rotationY: number
+): SceneObjectPlacement[] {
+  return placements.map((placement) =>
+    placement.id === placementId
+      ? {
+          ...placement,
+          rotationY
+        }
+      : placement
+  );
+}
+
 function roundShotValue(value: number): number {
   return Math.round(value * 100) / 100;
 }
@@ -74,12 +113,33 @@ function clampTargetY(value: number): number {
   return Math.max(2, roundShotValue(value));
 }
 
+function clampFocusY(value: number): number {
+  return Math.max(0, roundShotValue(value));
+}
+
 function normalizeAssetId(input: string): string {
   return input
     .toLowerCase()
     .replace(/\.[^.]+$/u, "")
     .replace(/[^a-z0-9_-]+/gu, "_")
     .replace(/^_+|_+$/gu, "") || "imported_asset";
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+        return;
+      }
+      reject(new Error("Failed to read file as data URL"));
+    };
+    reader.onerror = () => {
+      reject(reader.error ?? new Error("Failed to read file as data URL"));
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function inferLayerFromAssetType(type: AssetMetadata["type"]): Layer {
@@ -130,6 +190,7 @@ function createPlacementForAsset(
       asset: asset.assetId,
       position: [foregroundCount * 18 - 18, 2, 16 + foregroundCount * 2],
       orientation: "stage-front",
+      rotationY: 0,
       layer,
       visible: true
     };
@@ -138,7 +199,8 @@ function createPlacementForAsset(
   return {
     id: createPlacementId(asset.assetId, placements),
     asset: asset.assetId,
-    position: [mainCount * 12 - 6, 2, 0],
+    position: mainCount === 0 ? [0, 2, 0] : [mainCount * 18 - 9, 2, 0],
+    rotationY: 0,
     orientation: "stage-front",
     layer,
     visible: true
@@ -183,6 +245,21 @@ function updatePlacementVisibility(
   );
 }
 
+function updatePlacementMaterialPreset(
+  placements: SceneObjectPlacement[],
+  placementId: string,
+  materialPreset: MaterialPreset
+): SceneObjectPlacement[] {
+  return placements.map((placement) =>
+    placement.id === placementId
+      ? {
+          ...placement,
+          materialPreset
+        }
+      : placement
+  );
+}
+
 function updateLayerVisibility(
   placements: SceneObjectPlacement[],
   layer: Layer,
@@ -203,28 +280,37 @@ function cloneSnapshot<T>(value: T): T {
 }
 
 export function EditorApp() {
-  const startsCompact =
-    typeof window !== "undefined" && window.innerWidth <= 960;
   const scene = useMemo(() => loadSampleSceneForPath(window.location.pathname), []);
   const [sceneState, setSceneState] = useState(scene);
   const [assetLibrary, setAssetLibrary] = useState(() => loadAssetLibrary());
   const [placements, setPlacements] = useState(scene.objects);
   const [shots, setShots] = useState(scene.shots);
-  const [leftPanelOpen, setLeftPanelOpen] = useState(!startsCompact);
-  const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const [leftPanelOpen, setLeftPanelOpen] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [isMobileEditor, setIsMobileEditor] = useState(() =>
+    window.matchMedia(MOBILE_EDITOR_MEDIA_QUERY).matches
+  );
+  const [isCompactDesktop, setIsCompactDesktop] = useState(false);
+  const [activeInspector, setActiveInspector] = useState<
+    "object" | "camera" | "light" | "look" | "stage" | "export"
+  >("object");
+  const [showInspectorDetails, setShowInspectorDetails] = useState(false);
   const [isStageDragOver, setIsStageDragOver] = useState(false);
-  const [assetSearch, setAssetSearch] = useState("");
-  const [assetTypeFilter, setAssetTypeFilter] = useState<AssetType | "all">("all");
   const [cameraInfo, setCameraInfo] = useState({
     azimuthDeg: 0,
     polarDeg: 0,
     distance: 0
   });
   const [dragAxis, setDragAxis] = useState<"free" | "x" | "y" | "z">("free");
+  const [transformMode, setTransformMode] = useState<"move" | "rotate">("move");
+  const [rotateAxis, setRotateAxis] = useState<"x" | "y" | "z">("y");
+  const dragAxisLabel =
+    dragAxis === "x" ? "X" : dragAxis === "y" ? "Y" : dragAxis === "z" ? "Z" : "自由";
   const [previewExposure, setPreviewExposure] = useState(1.35);
   const [selectedPlacementId, setSelectedPlacementId] = useState(
     scene.objects[0]?.id ?? ""
   );
+  const [selectedRigTarget, setSelectedRigTarget] = useState<"camera" | "light" | "camera-target" | null>(null);
   const [statusMessage, setStatusMessage] = useState("準備完了");
   const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
@@ -263,9 +349,6 @@ export function EditorApp() {
     }
     return layerMap;
   }, [placements]);
-  const stageStatusLabel = selectedResolvedObject
-    ? `${selectedResolvedObject.placement.id} @ [${selectedResolvedObject.placement.position.join(", ")}]`
-    : "未選択";
   const exportedSceneJson = useMemo(
     () =>
       JSON.stringify(
@@ -279,20 +362,13 @@ export function EditorApp() {
       ),
     [placements, sceneState, shots]
   );
-  const filteredAssetLibrary = useMemo(() => {
-    const needle = assetSearch.trim().toLowerCase();
-
-    return assetLibrary.filter((asset) => {
-      const matchesType = assetTypeFilter === "all" || asset.type === assetTypeFilter;
-      const matchesSearch =
-        needle.length === 0 ||
-        asset.label.toLowerCase().includes(needle) ||
-        asset.assetId.toLowerCase().includes(needle);
-
-      return matchesType && matchesSearch;
-    });
-  }, [assetLibrary, assetSearch, assetTypeFilter]);
-
+  const viewerShareUrl = useMemo(
+    () =>
+      `${window.location.origin}/scene/mvp1_stage_sample?shot=${encodeURIComponent(
+        shotSelection.activeShotId
+      )}`,
+    [shotSelection.activeShotId]
+  );
   const nudgeSelectedPlacement = (axis: 0 | 1 | 2, delta: number) => {
     if (!selectedPlacementId) {
       return;
@@ -460,6 +536,28 @@ export function EditorApp() {
     }));
   };
 
+  const nudgeDirectionalLightPosition = (
+    axis: 0 | 1 | 2,
+    delta: number
+  ) => {
+    const axisLabel = axis === 0 ? "X" : axis === 1 ? "Y" : "Z";
+    adjustActiveShot((shot) => {
+      const nextVector = [...shot.lighting.directional.position] as [number, number, number];
+      nextVector[axis] = roundShotValue(nextVector[axis] + delta);
+      return {
+        ...shot,
+        lighting: {
+          ...shot.lighting,
+          directional: {
+            ...shot.lighting.directional,
+            position: nextVector
+          }
+        }
+      };
+    });
+    setStatusMessage(`light の ${axisLabel} を ${delta > 0 ? "+" : ""}${delta} 調整`);
+  };
+
   const setShotFov = (value: number) => {
     adjustActiveShot((shot) => ({
       ...shot,
@@ -478,6 +576,17 @@ export function EditorApp() {
         blurStrength: roundShotValue(value)
       }
     }));
+  };
+
+  const setShotDofEnabled = (enabled: boolean) => {
+    adjustActiveShot((shot) => ({
+      ...shot,
+      dof: {
+        ...shot.dof,
+        enabled
+      }
+    }));
+    setStatusMessage(enabled ? "DOF を有効化" : "DOF を無効化");
   };
 
   const setShotDirectional = (value: number) => {
@@ -504,6 +613,209 @@ export function EditorApp() {
         }
       }
     }));
+  };
+
+  const setDirectionalLightAxis = (axis: 0 | 1 | 2, value: number) => {
+    adjustActiveShot((shot) => {
+      const nextVector = [...shot.lighting.directional.position] as [number, number, number];
+      nextVector[axis] = roundShotValue(value);
+      return {
+        ...shot,
+        lighting: {
+          ...shot.lighting,
+          directional: {
+            ...shot.lighting.directional,
+            position: nextVector
+          }
+        }
+      };
+    });
+    setStatusMessage("light を移動");
+  };
+
+  const setShotFocusObject = (focusObject?: string) => {
+    adjustActiveShot((shot) => ({
+      ...shot,
+      dof: {
+        ...shot.dof,
+        focusObject,
+        focusPoint: focusObject ? undefined : shot.dof.focusPoint
+      }
+    }));
+    setStatusMessage(
+      focusObject ? `${focusObject} を注視対象に設定` : "注視対象を object 固定から解除"
+    );
+  };
+
+  const applyLookPreset = (
+    preset: "natural" | "miniature" | "dramatic" | "crisp"
+  ) => {
+    pushHistorySnapshot();
+
+    if (preset === "natural") {
+      adjustActiveShot((shot) => ({
+        ...shot,
+        camera: {
+          ...shot.camera,
+          fov: 24
+        },
+        lighting: {
+          ...shot.lighting,
+          directional: {
+            ...shot.lighting.directional,
+            intensity: 1.2
+          },
+          ambient: {
+            ...shot.lighting.ambient,
+            intensity: 0.74
+          }
+        },
+        dof: {
+          ...shot.dof,
+          enabled: true,
+          blurStrength: 0.18
+        }
+      }));
+      setPreviewExposure(1.35);
+      setStatusMessage("自然な展示ルックに切り替え");
+      return;
+    }
+
+    if (preset === "miniature") {
+      adjustActiveShot((shot) => ({
+        ...shot,
+        camera: {
+          ...shot.camera,
+          fov: 20
+        },
+        lighting: {
+          ...shot.lighting,
+          directional: {
+            ...shot.lighting.directional,
+            intensity: 1.35
+          },
+          ambient: {
+            ...shot.lighting.ambient,
+            intensity: 0.62
+          }
+        },
+        dof: {
+          ...shot.dof,
+          enabled: true,
+          blurStrength: 0.42
+        }
+      }));
+      setPreviewExposure(1.48);
+      setStatusMessage("ミニチュア展示ルックに切り替え");
+      return;
+    }
+
+    if (preset === "dramatic") {
+      adjustActiveShot((shot) => ({
+        ...shot,
+        camera: {
+          ...shot.camera,
+          fov: 18
+        },
+        lighting: {
+          ...shot.lighting,
+          directional: {
+            ...shot.lighting.directional,
+            intensity: 1.5
+          },
+          ambient: {
+            ...shot.lighting.ambient,
+            intensity: 0.42
+          }
+        },
+        dof: {
+          ...shot.dof,
+          enabled: true,
+          blurStrength: 0.56
+        }
+      }));
+      setPreviewExposure(1.22);
+      setStatusMessage("ドラマチックな展示ルックに切り替え");
+      return;
+    }
+
+    adjustActiveShot((shot) => ({
+      ...shot,
+      camera: {
+        ...shot.camera,
+        fov: 28
+      },
+      lighting: {
+        ...shot.lighting,
+        directional: {
+          ...shot.lighting.directional,
+          intensity: 1.05
+        },
+        ambient: {
+          ...shot.lighting.ambient,
+          intensity: 0.88
+        }
+      },
+      dof: {
+        ...shot.dof,
+        enabled: false,
+        blurStrength: 0.02
+      }
+    }));
+    setPreviewExposure(1.56);
+    setStatusMessage("クリアな商品ルックに切り替え");
+  };
+
+  const setShotFocusPointFromTarget = () => {
+    adjustActiveShot((shot) => ({
+      ...shot,
+      dof: {
+        ...shot.dof,
+        focusObject: undefined,
+        focusPoint: [...shot.camera.target] as [number, number, number]
+      }
+    }));
+    setStatusMessage("focus point を camera target に合わせました");
+  };
+
+  const setShotFocusPointFromSelectedPlacement = () => {
+    if (!selectedPlacement) {
+      return;
+    }
+
+    adjustActiveShot((shot) => ({
+      ...shot,
+      dof: {
+        ...shot.dof,
+        focusObject: undefined,
+        focusPoint: [
+          selectedPlacement.position[0],
+          clampFocusY(selectedPlacement.position[1] + 12),
+          selectedPlacement.position[2]
+        ]
+      }
+    }));
+    setStatusMessage(`${selectedPlacement.id} を focus point に設定`);
+  };
+
+  const setShotFocusPointAxis = (axis: 0 | 1 | 2, value: number) => {
+    adjustActiveShot((shot) => {
+      const basePoint =
+        shot.dof.focusPoint ??
+        ([...shot.camera.target] as [number, number, number]);
+      const nextPoint = [...basePoint] as [number, number, number];
+      nextPoint[axis] = axis === 1 ? clampFocusY(value) : roundShotValue(value);
+
+      return {
+        ...shot,
+        dof: {
+          ...shot.dof,
+          focusObject: undefined,
+          focusPoint: nextPoint
+        }
+      };
+    });
+    setStatusMessage("focus point を調整");
   };
 
   const framePlacementInShot = () => {
@@ -590,11 +902,42 @@ export function EditorApp() {
       pushHistorySnapshot();
     }
 
+    const nextPlacement = createPlacementForAsset(asset, placements);
+
     setPlacements((currentPlacements) => {
-      const nextPlacement = createPlacementForAsset(asset, currentPlacements);
+      setSelectedRigTarget(null);
       setSelectedPlacementId(nextPlacement.id);
+      setActiveInspector("object");
+      setShowInspectorDetails(false);
       setStatusMessage(options?.statusLabel ?? `${asset.label} をステージへ追加しました`);
       return [...currentPlacements, nextPlacement];
+    });
+
+    adjustActiveShot((shot) => {
+      const nextTarget: [number, number, number] = [
+        nextPlacement.position[0],
+        clampTargetY(nextPlacement.position[1] + asset.pixelHeight * 0.45),
+        nextPlacement.position[2]
+      ];
+      const nextPosition: [number, number, number] = [
+        roundShotValue(nextTarget[0] + Math.max(42, asset.pixelWidth * 1.1)),
+        roundShotValue(nextTarget[1] + Math.max(34, asset.pixelHeight * 0.65)),
+        roundShotValue(nextTarget[2] + Math.max(58, asset.pixelWidth * 1.45))
+      ];
+
+      return {
+        ...shot,
+        camera: {
+          ...shot.camera,
+          target: nextTarget,
+          position: nextPosition,
+          fov: Math.min(26, Math.max(20, shot.camera.fov))
+        },
+        dof: {
+          ...shot.dof,
+          focusObject: nextPlacement.id
+        }
+      };
     });
     setRightPanelOpen(true);
   };
@@ -639,8 +982,24 @@ export function EditorApp() {
   };
 
   const handleSelectPlacement = useCallback((placementId: string) => {
+    setSelectedRigTarget(null);
     setSelectedPlacementId(placementId);
+    setActiveInspector("object");
+    setRightPanelOpen(true);
     setStatusMessage(`${placementId} を選択`);
+  }, []);
+
+  const handleSelectRigTarget = useCallback((target: "camera" | "light" | "camera-target") => {
+    setSelectedRigTarget(target);
+    setRightPanelOpen(true);
+    setActiveInspector(target === "light" ? "light" : "camera");
+    setStatusMessage(
+      target === "camera"
+        ? "camera を選択"
+        : target === "camera-target"
+          ? "camera target を選択"
+          : "light を選択"
+    );
   }, []);
 
   const handleDragPlacement = useCallback(
@@ -648,6 +1007,79 @@ export function EditorApp() {
       dragSelectedPlacement(placementId, position);
     },
     []
+  );
+
+  const handleRotatePlacement = useCallback(
+    (placementId: string, rotationY: number) => {
+      setPlacements((currentPlacements) =>
+        updatePlacementRotation(currentPlacements, placementId, roundShotValue(rotationY))
+      );
+      setSelectedPlacementId(placementId);
+      setStatusMessage(`${placementId} を ${roundShotValue(rotationY)}° 回転`);
+    },
+    []
+  );
+
+  const handleDragRigTarget = useCallback(
+    (target: "camera" | "light" | "camera-target", position: [number, number, number]) => {
+      if (target === "camera") {
+        adjustActiveShot((shot) => {
+          const delta: [number, number, number] = [
+            roundShotValue(position[0] - shot.camera.position[0]),
+            roundShotValue(position[1] - shot.camera.position[1]),
+            roundShotValue(position[2] - shot.camera.position[2])
+          ];
+          return {
+            ...shot,
+            camera: {
+              ...shot.camera,
+              position,
+              target: [
+                roundShotValue(shot.camera.target[0] + delta[0]),
+                roundShotValue(shot.camera.target[1] + delta[1]),
+                roundShotValue(shot.camera.target[2] + delta[2])
+              ]
+            }
+          };
+        });
+        setStatusMessage("camera をドラッグ移動");
+        return;
+      }
+
+      if (target === "camera-target") {
+        adjustActiveShot((shot) => ({
+          ...shot,
+          camera: {
+            ...shot.camera,
+            target: position
+          }
+        }));
+        setStatusMessage("camera target をドラッグ移動");
+        return;
+      }
+
+      adjustActiveShot((shot) => ({
+        ...shot,
+        lighting: {
+          ...shot.lighting,
+          directional: {
+            ...shot.lighting.directional,
+            position
+          }
+        }
+      }));
+      setStatusMessage("light をドラッグ移動");
+    },
+    []
+  );
+
+  const nudgeCameraTargetFromPreview = useCallback(
+    (axis: 0 | 1 | 2, delta: number) => {
+      nudgeShotVector("target", axis, delta);
+      setSelectedRigTarget("camera-target");
+      openInspector("camera");
+    },
+    [nudgeShotVector]
   );
 
   const handleBeginDragPlacement = useCallback(() => {
@@ -666,6 +1098,128 @@ export function EditorApp() {
     },
     []
   );
+
+  const handleCameraTransformChange = useCallback(
+    (nextCamera: { position: [number, number, number]; target: [number, number, number] }) => {
+      const activeShotId = shotSelection.activeShotId;
+      setShots((currentShots) => {
+        const currentShot = currentShots[activeShotId];
+        if (
+          currentShot.camera.position.join(",") === nextCamera.position.join(",") &&
+          currentShot.camera.target.join(",") === nextCamera.target.join(",")
+        ) {
+          return currentShots;
+        }
+
+        return {
+          ...currentShots,
+          [activeShotId]: {
+            ...currentShot,
+            camera: {
+              ...currentShot.camera,
+              position: nextCamera.position,
+              target: nextCamera.target
+            }
+          }
+        };
+      });
+    },
+    [shotSelection.activeShotId]
+  );
+
+  const resetObjectAdjustments = () => {
+    if (!selectedPlacementId) {
+      return;
+    }
+
+    const basePlacement = sceneState.objects.find((placement) => placement.id === selectedPlacementId);
+    if (!basePlacement) {
+      return;
+    }
+
+    pushHistorySnapshot();
+    setPlacements((currentPlacements) =>
+      currentPlacements.map((placement) =>
+        placement.id === selectedPlacementId
+          ? {
+              ...placement,
+              position: [...basePlacement.position] as [number, number, number],
+              rotationY: basePlacement.rotationY ?? 0,
+              materialPreset: basePlacement.materialPreset,
+              layer: basePlacement.layer,
+              visible: basePlacement.visible
+            }
+          : placement
+      )
+    );
+    setStatusMessage(`${selectedPlacementId} の調整をリセット`);
+  };
+
+  const resetCameraAdjustments = () => {
+    const baseShot = sceneState.shots[shotSelection.activeShotId];
+    if (!baseShot) {
+      return;
+    }
+
+    pushHistorySnapshot();
+    setShots((currentShots) => ({
+      ...currentShots,
+      [shotSelection.activeShotId]: {
+        ...currentShots[shotSelection.activeShotId],
+        camera: cloneSnapshot(baseShot.camera)
+      }
+    }));
+    setStatusMessage("カメラを初期状態に戻しました");
+  };
+
+  const resetLightAdjustments = () => {
+    const baseShot = sceneState.shots[shotSelection.activeShotId];
+    if (!baseShot) {
+      return;
+    }
+
+    pushHistorySnapshot();
+    setShots((currentShots) => ({
+      ...currentShots,
+      [shotSelection.activeShotId]: {
+        ...currentShots[shotSelection.activeShotId],
+        lighting: cloneSnapshot(baseShot.lighting)
+      }
+    }));
+    setStatusMessage("光を初期状態に戻しました");
+  };
+
+  const resetLookAdjustments = () => {
+    const baseShot = sceneState.shots[shotSelection.activeShotId];
+    if (!baseShot) {
+      return;
+    }
+
+    pushHistorySnapshot();
+    setShots((currentShots) => ({
+      ...currentShots,
+      [shotSelection.activeShotId]: {
+        ...currentShots[shotSelection.activeShotId],
+        dof: cloneSnapshot(baseShot.dof),
+        camera: {
+          ...currentShots[shotSelection.activeShotId].camera,
+          fov: baseShot.camera.fov
+        }
+      }
+    }));
+    setPreviewExposure(1.35);
+    setStatusMessage("見え方を初期状態に戻しました");
+  };
+
+  const resetStageAdjustments = () => {
+    pushHistorySnapshot();
+    setSceneState((currentScene) => ({
+      ...currentScene,
+      environment: cloneSnapshot(scene.environment),
+      ground: cloneSnapshot(scene.ground)
+    }));
+    setStatusMessage("舞台設定を初期状態に戻しました");
+  };
 
   const adjustSelectedAssetDimension = (
     dimension: "pixelWidth" | "pixelHeight" | "pixelDepth",
@@ -724,6 +1278,53 @@ export function EditorApp() {
     setStatusMessage(`${selectedPlacementId} を ${visible ? "表示" : "非表示"} に変更`);
   };
 
+  const setSelectedPlacementMaterialPreset = (materialPreset: MaterialPreset) => {
+    if (!selectedPlacementId) {
+      return;
+    }
+
+    pushHistorySnapshot();
+    setPlacements((currentPlacements) =>
+      updatePlacementMaterialPreset(currentPlacements, selectedPlacementId, materialPreset)
+    );
+    const label =
+      materialPreset === "plastic"
+        ? "プラスチック"
+        : materialPreset === "metal"
+          ? "メタル"
+          : materialPreset === "mirror"
+            ? "ミラー"
+            : "標準";
+    setStatusMessage(`${selectedPlacementId} の質感を ${label} に変更`);
+  };
+
+  const setSelectedPlacementRotationY = (rotationY: number) => {
+    if (!selectedPlacementId) {
+      return;
+    }
+
+    pushHistorySnapshot();
+    setPlacements((currentPlacements) =>
+      updatePlacementRotation(
+        currentPlacements,
+        selectedPlacementId,
+        roundShotValue(rotationY)
+      )
+    );
+    setStatusMessage(`${selectedPlacementId} の回転を ${roundShotValue(rotationY)}° に変更`);
+  };
+
+  const openInspector = (
+    section: "object" | "camera" | "light" | "look" | "stage" | "export"
+  ) => {
+    setActiveInspector(section);
+    setShowInspectorDetails(false);
+    if (isMobileEditor) {
+      setLeftPanelOpen(false);
+    }
+    setRightPanelOpen(true);
+  };
+
   const setLayerVisibility = (layer: Layer, visible: boolean) => {
     pushHistorySnapshot();
     setPlacements((currentPlacements) =>
@@ -772,6 +1373,18 @@ export function EditorApp() {
     setStatusMessage("背景画像をクリアしました");
   };
 
+  const clearStageBackdropImage = () => {
+    pushHistorySnapshot();
+    setSceneState((currentScene) => ({
+      ...currentScene,
+      environment: {
+        ...currentScene.environment,
+        stageBackdropImage: ""
+      }
+    }));
+    setStatusMessage("舞台背面画像をクリアしました");
+  };
+
   const copySceneJson = async () => {
     try {
       await navigator.clipboard.writeText(exportedSceneJson);
@@ -790,6 +1403,15 @@ export function EditorApp() {
     link.click();
     URL.revokeObjectURL(url);
     setStatusMessage("Scene JSON をダウンロードしました");
+  };
+
+  const copyShareUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(viewerShareUrl);
+      setStatusMessage("Viewer URL をコピーしました");
+    } catch {
+      setStatusMessage("Viewer URL のコピーに失敗しました");
+    }
   };
 
   const restoreDraft = () => {
@@ -814,6 +1436,68 @@ export function EditorApp() {
     setStatusMessage("保存済みの下書きを削除しました");
   };
 
+  const renderVectorPad = (
+    label: string,
+    onNudge: (axis: 0 | 1 | 2, delta: number) => void,
+    step = 1
+  ) => (
+    <div className="vector-pad-card">
+      <div className="vector-pad-header">
+        <span className="panel-label">{label}</span>
+      </div>
+      <div className="vector-pad">
+        <button
+          type="button"
+          className="vector-pad-button"
+          onClick={() => onNudge(1, step)}
+          aria-label={`${label} 上へ`}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          className="vector-pad-button"
+          onClick={() => onNudge(0, -step)}
+          aria-label={`${label} 左へ`}
+        >
+          ←
+        </button>
+        <button
+          type="button"
+          className="vector-pad-button vector-pad-button-center"
+          onClick={() => onNudge(2, -step)}
+          aria-label={`${label} 手前へ`}
+        >
+          手前
+        </button>
+        <button
+          type="button"
+          className="vector-pad-button"
+          onClick={() => onNudge(0, step)}
+          aria-label={`${label} 右へ`}
+        >
+          →
+        </button>
+        <button
+          type="button"
+          className="vector-pad-button"
+          onClick={() => onNudge(1, -step)}
+          aria-label={`${label} 下へ`}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          className="vector-pad-button vector-pad-button-depth"
+          onClick={() => onNudge(2, step)}
+          aria-label={`${label} 奥へ`}
+        >
+          奥
+        </button>
+      </div>
+    </div>
+  );
+
   const importSceneJson = async (file: File) => {
     try {
       pushHistorySnapshot();
@@ -832,7 +1516,7 @@ export function EditorApp() {
   const importAssetFile = async (file: File) => {
     pushHistorySnapshot();
     const lowerName = file.name.toLowerCase();
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = await readFileAsDataUrl(file);
     const assetId = createPlacementId(normalizeAssetId(file.name), placements);
     const isDotplateJson = lowerName.endsWith(".dp.json") || lowerName.endsWith(".plate.json");
 
@@ -843,9 +1527,9 @@ export function EditorApp() {
       glb: objectUrl,
       source: isDotplateJson ? "dotplatepro-json" : "gltf",
       buildType: isDotplateJson ? "voxel" : "merged-plate",
-      pixelWidth: 32,
-      pixelHeight: 32,
-      pixelDepth: 12,
+      pixelWidth: 64,
+      pixelHeight: 96,
+      pixelDepth: 16,
       origin: "bottom-center",
       orientation: "stage-front",
       renderType: "opaque",
@@ -866,16 +1550,31 @@ export function EditorApp() {
 
   const importBackgroundImage = (file: File) => {
     pushHistorySnapshot();
-    const objectUrl = URL.createObjectURL(file);
-    setSceneState((currentScene) => ({
-      ...currentScene,
-      environment: {
-        ...currentScene.environment,
-        backgroundImage: objectUrl,
-        backgroundMode: "image"
-      }
-    }));
-    setStatusMessage(`${file.name} を背景画像として読み込みました`);
+    void readFileAsDataUrl(file).then((objectUrl) => {
+      setSceneState((currentScene) => ({
+        ...currentScene,
+        environment: {
+          ...currentScene.environment,
+          backgroundImage: objectUrl,
+          backgroundMode: "image"
+        }
+      }));
+      setStatusMessage(`${file.name} を背景画像として読み込みました`);
+    });
+  };
+
+  const importStageBackdropImage = (file: File) => {
+    pushHistorySnapshot();
+    void readFileAsDataUrl(file).then((objectUrl) => {
+      setSceneState((currentScene) => ({
+        ...currentScene,
+        environment: {
+          ...currentScene.environment,
+          stageBackdropImage: objectUrl
+        }
+      }));
+      setStatusMessage(`${file.name} を舞台背面画像として読み込みました`);
+    });
   };
 
   const handleDroppedFiles = async (files: FileList | File[]) => {
@@ -1041,59 +1740,86 @@ export function EditorApp() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [canRedo, canUndo, redoEditorChange, undoEditorChange]);
 
+  useEffect(() => {
+    const syncLayoutMode = () => {
+      const mobile = window.matchMedia(MOBILE_EDITOR_MEDIA_QUERY).matches;
+      const compact = false;
+      setIsMobileEditor(mobile);
+      setIsCompactDesktop(compact);
+      if (mobile) {
+        setLeftPanelOpen(false);
+        setRightPanelOpen(true);
+      }
+      if (!mobile) {
+        setRightPanelOpen(true);
+      }
+    };
+
+    syncLayoutMode();
+    window.addEventListener("resize", syncLayoutMode);
+    return () => window.removeEventListener("resize", syncLayoutMode);
+  }, []);
+
   return (
     <main className="app-shell editor-shell">
       <header className="editor-menu-bar">
         <div className="menu-cluster">
-          <span className="menu-brand">Pixel Showcase Engine</span>
+          <span className="menu-brand">PSE</span>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              if (isMobileEditor) {
+                setRightPanelOpen(false);
+              }
+              setLeftPanelOpen((current) => !current);
+            }}
+          >
+            ⤓ 読込
+          </button>
           <button type="button" className="menu-item" onClick={undoEditorChange} disabled={!canUndo}>
             戻す
           </button>
           <button type="button" className="menu-item" onClick={redoEditorChange} disabled={!canRedo}>
             やり直し
           </button>
-          <button type="button" className="menu-item" onClick={() => setLeftPanelOpen((current) => !current)}>
-            {leftPanelOpen ? "左パネルを隠す" : "左パネルを開く"}
+          <button
+            type="button"
+            className={activeInspector === "export" ? "menu-item toolbar-chip-active" : "menu-item"}
+            onClick={() => openInspector("export")}
+          >
+            ⇪ 出力
           </button>
-          <button type="button" className="menu-item" onClick={() => setRightPanelOpen((current) => !current)}>
-            {rightPanelOpen ? "右パネルを隠す" : "右パネルを開く"}
-          </button>
-          <button type="button" className="menu-item" onClick={restoreDraft} disabled={!draftAvailable}>
-            下書きを戻す
-          </button>
-          <button type="button" className="menu-item" onClick={clearDraft} disabled={!draftAvailable}>
-            下書きを破棄
-          </button>
-        </div>
-        <div className="menu-cluster menu-cluster-static">
-          <span className="menu-item menu-item-static">シーン: {scene.sceneId}</span>
-          <span className="menu-item menu-item-static">ショット: {shotSelection.activeShotId}</span>
-          <span className="menu-item menu-item-static">配置: {placements.length}</span>
         </div>
       </header>
 
       <section
         className={
-          leftPanelOpen && rightPanelOpen
-            ? "editor-layout"
-            : leftPanelOpen
-              ? "editor-layout editor-layout-right-collapsed"
-              : rightPanelOpen
-                ? "editor-layout editor-layout-left-collapsed"
-                : "editor-layout editor-layout-both-collapsed"
+          isMobileEditor
+            ? "editor-workspace editor-workspace-mobile"
+            : leftPanelOpen && rightPanelOpen
+              ? "editor-workspace editor-workspace-desktop editor-workspace-with-left editor-workspace-with-right"
+              : leftPanelOpen
+                ? "editor-workspace editor-workspace-desktop editor-workspace-with-left"
+                : "editor-workspace editor-workspace-desktop editor-workspace-with-right"
         }
       >
         {leftPanelOpen ? (
-          <aside className="studio-panel studio-panel-scroll studio-panel-compact">
-            <details className="panel-details" open>
-              <summary>
-                <span className="panel-label">読込</span>
-                <strong>外部ファイル</strong>
-              </summary>
+          <aside className={isMobileEditor ? "editor-drawer editor-drawer-import editor-drawer-mobile studio-panel studio-panel-scroll studio-panel-compact" : "editor-drawer editor-drawer-import studio-panel studio-panel-scroll studio-panel-compact"}>
+            <section className="panel-details panel-details-static">
+              <div className="panel-details-summary panel-details-summary-inline">
+                <div>
+                  <span className="panel-label">Import</span>
+                  <strong>読込</strong>
+                </div>
+                <button type="button" className="menu-item" onClick={() => setLeftPanelOpen(false)}>
+                  閉じる
+                </button>
+              </div>
               <div className="panel-details-body">
                 <div className="import-grid">
                   <label className="import-card">
-                    <strong>Scene JSON を開く</strong>
+                    <strong>Scene JSON</strong>
                     <span>.json</span>
                     <input
                       type="file"
@@ -1102,13 +1828,14 @@ export function EditorApp() {
                         const file = event.target.files?.[0];
                         if (file) {
                           void importSceneJson(file);
+                          setLeftPanelOpen(false);
                         }
                         event.currentTarget.value = "";
                       }}
                     />
                   </label>
                   <label className="import-card">
-                    <strong>素材を追加</strong>
+                    <strong>素材</strong>
                     <span>.glb / .gltf / .dp.json</span>
                     <input
                       type="file"
@@ -1117,13 +1844,14 @@ export function EditorApp() {
                         const file = event.target.files?.[0];
                         if (file) {
                           void importAssetFile(file);
+                          setLeftPanelOpen(false);
                         }
                         event.currentTarget.value = "";
                       }}
                     />
                   </label>
                   <label className="import-card">
-                    <strong>背景画像</strong>
+                    <strong>遠景背景</strong>
                     <span>image/*</span>
                     <input
                       type="file"
@@ -1132,6 +1860,23 @@ export function EditorApp() {
                         const file = event.target.files?.[0];
                         if (file) {
                           importBackgroundImage(file);
+                          setLeftPanelOpen(false);
+                        }
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                  <label className="import-card">
+                    <strong>舞台背面画像</strong>
+                    <span>image/*</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          importStageBackdropImage(file);
+                          setLeftPanelOpen(false);
                         }
                         event.currentTarget.value = "";
                       }}
@@ -1139,323 +1884,144 @@ export function EditorApp() {
                   </label>
                 </div>
               </div>
-            </details>
-
-            <details className="panel-details" open>
-              <summary>
-                <span className="panel-label">素材</span>
-                <strong>ライブラリ</strong>
-              </summary>
-              <div className="panel-details-body">
-                <div className="asset-filter-bar">
-                  <input
-                    className="asset-search-input"
-                    type="search"
-                    placeholder="素材名で検索"
-                    value={assetSearch}
-                    onChange={(event) => setAssetSearch(event.target.value)}
-                  />
-                  {assetSearch ? (
-                    <button
-                      type="button"
-                      className="toolbar-chip toolbar-chip-button"
-                      onClick={() => setAssetSearch("")}
-                    >
-                      検索をクリア
-                    </button>
-                  ) : null}
-                  <div className="quick-action-row">
-                    {(["all", "character", "foreground", "background"] as const).map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        className={
-                          assetTypeFilter === type
-                            ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
-                            : "toolbar-chip toolbar-chip-button"
-                        }
-                        onClick={() => setAssetTypeFilter(type)}
-                      >
-                        {type === "all" ? "すべて" : type}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <ul className="tray-list">
-                  {filteredAssetLibrary.map((asset) => (
-                    <li key={asset.assetId} className="tray-item">
-                      <strong>{asset.label}</strong>
-                      <span>{asset.type}</span>
-                      <span>
-                        {asset.pixelWidth} x {asset.pixelHeight} x {asset.pixelDepth}
-                      </span>
-                      <button
-                        type="button"
-                        className="asset-add-button"
-                        onClick={() => addAssetToScene(asset)}
-                      >
-                        ステージに追加
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <p className="panel-copy panel-copy-muted">
-                  {filteredAssetLibrary.length} / {assetLibrary.length} 件
-                </p>
-                {filteredAssetLibrary.length === 0 ? (
-                  <p className="panel-copy">条件に合う素材はありません。</p>
-                ) : null}
-              </div>
-            </details>
+            </section>
           </aside>
         ) : null}
 
         <section className="editor-stage-column">
-          <section className="viewport-toolbar">
-            <div className="viewport-toolbar-main">
-              <p className="eyebrow">Viewport First</p>
-              <strong>左ドラッグで配置。右ドラッグで視点。ホイールでズーム。</strong>
-            </div>
-            <div className="quick-action-row">
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={undoEditorChange} disabled={!canUndo}>
-                戻す
-              </button>
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={redoEditorChange} disabled={!canRedo}>
-                やり直し
-              </button>
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={framePlacementInShot}>
-                選択へ寄せる
-              </button>
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={setStageAngleShot}>
-                斜めビュー
-              </button>
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={setTopDownShot}>
-                俯瞰ビュー
-              </button>
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={removeSelectedPlacement}>
-                選択中を削除
-              </button>
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetPlacements}>
-                配置を戻す
-              </button>
-              <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetShots}>
-                構図を戻す
-              </button>
-            </div>
-          </section>
+          {!isMobileEditor ? (
+            <section className="viewport-toolbar">
+              <div className="viewport-toolbar-group viewport-toolbar-group-selection">
+                <strong>{selectedRigTarget ?? selectedPlacementId ?? "なし"}</strong>
+              </div>
+              <div className="viewport-toolbar-group">
+                <div className="quick-action-row quick-action-row-static">
+                  <button
+                    type="button"
+                    className={
+                      transformMode === "move"
+                        ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                        : "toolbar-chip toolbar-chip-button"
+                    }
+                    onClick={() => setTransformMode("move")}
+                  >
+                    ✥ 移動
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      transformMode === "rotate"
+                        ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                        : "toolbar-chip toolbar-chip-button"
+                    }
+                    onClick={() => setTransformMode("rotate")}
+                    disabled={Boolean(selectedRigTarget)}
+                  >
+                    ⟳ 回転
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
-          <section className="studio-stage-hud">
-            <div className="hud-pill">
-              <span className="toolbar-label">選択中</span>
-              <strong>{stageStatusLabel}</strong>
-            </div>
-            <div className="hud-pill">
-              <span className="toolbar-label">今やること</span>
-              <strong>素材を入れる → クリック → 少し動かしてドラッグ開始</strong>
-            </div>
-            <div className="hud-pill">
-              <span className="toolbar-label">ショット</span>
-              <strong>{shotSelection.activeShotId}</strong>
-            </div>
-            <div className="hud-pill">
-              <span className="toolbar-label">drag 軸</span>
-              <strong>{dragAxis}</strong>
-            </div>
-            <div className="hud-pill">
-              <span className="toolbar-label">露出</span>
-              <strong>{previewExposure.toFixed(2)}</strong>
-            </div>
-          </section>
-
-          <div
-            className={
-              isStageDragOver
-                ? "viewport-drop-zone viewport-drop-zone-active"
-                : "viewport-drop-zone"
-            }
-            onDragOver={(event) => {
-              event.preventDefault();
-              setIsStageDragOver(true);
-            }}
-            onDragLeave={() => setIsStageDragOver(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setIsStageDragOver(false);
-              if (event.dataTransfer.files.length > 0) {
-                void handleDroppedFiles(event.dataTransfer.files);
+          <section className="editor-preview-grid">
+            <div
+              className={
+                isStageDragOver
+                  ? "viewport-drop-zone viewport-drop-zone-active"
+                  : "viewport-drop-zone"
               }
-            }}
-          >
-            {selectedPlacement && selectedAsset ? (
-              <div className="viewport-selection-overlay">
-                <div className="viewport-selection-card">
-                  <div className="viewport-selection-header">
-                    <div>
-                      <span className="panel-label">選択中</span>
-                      <strong>{selectedPlacement.id}</strong>
-                    </div>
-                    <button
-                      type="button"
-                      className="toolbar-chip toolbar-chip-button"
-                      onClick={framePlacementInShot}
-                    >
-                      寄せる
-                    </button>
-                  </div>
-                  <div className="viewport-selection-meta">
-                    <span>{selectedAsset.label}</span>
-                    <span>[{selectedPlacement.position.join(", ")}]</span>
-                  </div>
-                  <div className="quick-action-row">
-                    {([
-                      ["free", "自由", "1"],
-                      ["x", "X 固定", "2"],
-                      ["y", "Y 固定", "3"],
-                      ["z", "Z 固定", "4"]
-                    ] as const).map(([axis, label, shortcut]) => (
-                      <button
-                        key={axis}
-                        type="button"
-                        className={
-                          dragAxis === axis
-                            ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
-                            : "toolbar-chip toolbar-chip-button"
-                        }
-                        onClick={() => setDragAxis(axis)}
-                      >
-                        {label} <span className="chip-shortcut">{shortcut}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="viewport-selection-grid">
-                    <button type="button" className="nudge-button gizmo-button gizmo-button-x" onClick={() => nudgeSelectedPlacement(0, -1)}>
-                      X-
-                    </button>
-                    <button type="button" className="nudge-button gizmo-button gizmo-button-x" onClick={() => nudgeSelectedPlacement(0, 1)}>
-                      X+
-                    </button>
-                    <button type="button" className="nudge-button gizmo-button gizmo-button-y" onClick={() => nudgeSelectedPlacement(1, -1)}>
-                      Y-
-                    </button>
-                    <button type="button" className="nudge-button gizmo-button gizmo-button-y" onClick={() => nudgeSelectedPlacement(1, 1)}>
-                      Y+
-                    </button>
-                    <button type="button" className="nudge-button gizmo-button gizmo-button-z" onClick={() => nudgeSelectedPlacement(2, -1)}>
-                      Z-
-                    </button>
-                    <button type="button" className="nudge-button gizmo-button gizmo-button-z" onClick={() => nudgeSelectedPlacement(2, 1)}>
-                      Z+
-                    </button>
-                  </div>
+              onDragOver={(event) => {
+                event.preventDefault();
+                setIsStageDragOver(true);
+              }}
+              onDragLeave={() => setIsStageDragOver(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setIsStageDragOver(false);
+                if (event.dataTransfer.files.length > 0) {
+                  void handleDroppedFiles(event.dataTransfer.files);
+                }
+              }}
+            >
+              {isStageDragOver ? (
+                <div className="viewport-drop-overlay">
+                  <strong>ここにファイルをドロップ</strong>
+                  <span>Scene JSON / glTF / GLB / dp.json / 背景画像</span>
                 </div>
-              </div>
-            ) : null}
-            <div className="viewport-axis-overlay">
-              <div className="viewport-axis-card">
-                <span className="panel-label">座標ガイド</span>
-                <div className="viewport-axis-legend">
-                  <span className="axis-chip axis-chip-x">X 左右</span>
-                  <span className="axis-chip axis-chip-y">Y 高さ</span>
-                  <span className="axis-chip axis-chip-z">Z 奥行き</span>
-                </div>
-                <div className="viewport-axis-meta">
-                  <span>drag {dragAxis}</span>
-                  <span>yaw {cameraInfo.azimuthDeg}°</span>
-                  <span>pitch {cameraInfo.polarDeg}°</span>
-                  <span>dist {cameraInfo.distance}</span>
-                </div>
-              </div>
+              ) : null}
+              <StagePreview
+                title="Preview"
+                scene={runtimeScene.scene}
+                resolvedObjects={runtimeScene.resolvedObjects}
+                shot={shotSelection.activeShot}
+                activeShotId={shotSelection.activeShotId}
+                availableShots={availableShots}
+                defaultShotId={scene.defaultShot}
+                selectedPlacementId={selectedPlacementId}
+                selectedRigTarget={selectedRigTarget}
+                onSelectPlacement={handleSelectPlacement}
+                onSelectRigTarget={handleSelectRigTarget}
+                onDragPlacement={handleDragPlacement}
+                onRotatePlacement={handleRotatePlacement}
+                onDragRigTarget={handleDragRigTarget}
+                onNudgeCameraTarget={nudgeCameraTargetFromPreview}
+                onBeginDragPlacement={handleBeginDragPlacement}
+                dragAxis={dragAxis}
+                transformMode={transformMode}
+                rotateAxis={rotateAxis}
+                previewExposure={previewExposure}
+                editorMode
+                onCameraInfoChange={handleCameraInfoChange}
+                onCameraTransformChange={handleCameraTransformChange}
+              />
             </div>
-            {isStageDragOver ? (
-              <div className="viewport-drop-overlay">
-                <strong>ここにファイルをドロップ</strong>
-                <span>Scene JSON / glTF / GLB / dp.json / 背景画像</span>
-              </div>
-            ) : null}
-            <StagePreview
-              scene={runtimeScene.scene}
-              resolvedObjects={runtimeScene.resolvedObjects}
-              shot={shotSelection.activeShot}
-              activeShotId={shotSelection.activeShotId}
-              availableShots={availableShots}
-              defaultShotId={scene.defaultShot}
-              selectedPlacementId={selectedPlacementId}
-              onSelectPlacement={handleSelectPlacement}
-              onDragPlacement={handleDragPlacement}
-              onBeginDragPlacement={handleBeginDragPlacement}
-              dragAxis={dragAxis}
-              previewExposure={previewExposure}
-              editorMode
-              onCameraInfoChange={handleCameraInfoChange}
-            />
-          </div>
+          </section>
         </section>
 
-        {rightPanelOpen ? (
-          <aside className="studio-panel studio-panel-scroll studio-panel-compact">
-            <details className="panel-details" open>
-              <summary id="stage-placements">
-                <span className="panel-label">選択</span>
-                <strong>配置中の素材</strong>
-              </summary>
-              <div className="panel-details-body">
-                <ul className="tray-list">
-                  {runtimeScene.resolvedObjects.map(({ placement, asset }) => (
-                    <li key={placement.id}>
-                      <button
-                        type="button"
-                        className={
-                          placement.id === selectedPlacementId
-                            ? "tray-item tray-item-button tray-item-active"
-                            : "tray-item tray-item-button"
-                        }
-                        onClick={() => setSelectedPlacementId(placement.id)}
-                      >
-                        <strong>{placement.id}</strong>
-                        <span>{asset.assetId}</span>
-                        <span>[{placement.position.join(", ")}]</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </details>
-
-            <details className="panel-details" open>
-              <summary>
-                <span className="panel-label">表示</span>
-                <strong>Layer visibility</strong>
-              </summary>
-              <div className="panel-details-body">
-                <div className="quick-action-row quick-action-row-stack">
-                  {(["main", "foreground", "background"] as const).map((layer) => {
-                    const isVisible = layerVisibility.get(layer) ?? true;
-                    return (
-                      <button
-                        key={layer}
-                        type="button"
-                        className={
-                          isVisible
-                            ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
-                            : "toolbar-chip toolbar-chip-button"
-                        }
-                        onClick={() => setLayerVisibility(layer, !isVisible)}
-                      >
-                        {layer} {isVisible ? "ON" : "OFF"}
-                      </button>
-                    );
-                  })}
+        {(isMobileEditor ? !leftPanelOpen : true) ? (
+          <aside className={isMobileEditor ? "editor-drawer editor-drawer-inspector editor-drawer-mobile studio-panel studio-panel-scroll studio-panel-compact" : "editor-drawer editor-drawer-inspector studio-panel studio-panel-scroll studio-panel-compact"}>
+            <div className="drawer-toolbar">
+              <span className="panel-label">Inspector</span>
+              <button
+                type="button"
+                className={showInspectorDetails ? "menu-item toolbar-chip-active" : "menu-item"}
+                onClick={() => setShowInspectorDetails((current) => !current)}
+              >
+                {showInspectorDetails ? "詳細 ON" : "詳細"}
+              </button>
+            </div>
+            <div className={isMobileEditor ? "mobile-inspector-tabs" : "inspector-tabs"}>
+              <button type="button" className={activeInspector === "object" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("object")}>
+                素材
+              </button>
+              <button type="button" className={activeInspector === "camera" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("camera")}>
+                カメラ
+              </button>
+              <button type="button" className={activeInspector === "light" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("light")}>
+                光
+              </button>
+              <button type="button" className={activeInspector === "look" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("look")}>
+                見え方
+              </button>
+              <button type="button" className={activeInspector === "stage" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("stage")}>
+                舞台
+              </button>
+              <button type="button" className={activeInspector === "export" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("export")}>
+                出力
+              </button>
+            </div>
+            {activeInspector === "stage" ? (
+              <section className="panel-details panel-details-static">
+                <div className="panel-details-summary">
+                  <span className="panel-label">舞台</span>
+                  <strong>背景と床</strong>
                 </div>
-              </div>
-            </details>
-
-            <details className="panel-details" open>
-              <summary>
-                <span className="panel-label">舞台</span>
-                <strong>背景と床</strong>
-              </summary>
-              <div className="panel-details-body">
+                <div className="panel-details-body">
                 <div className="quick-action-row">
+                  <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetStageAdjustments}>
+                    リセット
+                  </button>
                   <button
                     type="button"
                     className={
@@ -1472,9 +2038,32 @@ export function EditorApp() {
                     className="toolbar-chip toolbar-chip-button"
                     onClick={clearBackgroundImage}
                   >
-                    背景クリア
+                    遠景背景クリア
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-chip toolbar-chip-button"
+                    onClick={clearStageBackdropImage}
+                  >
+                    舞台背景 OFF
                   </button>
                 </div>
+                <label className="import-card">
+                  <strong>舞台背景を差し替え</strong>
+                  <span>image/*</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) {
+                        importStageBackdropImage(file);
+                      }
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+                {showInspectorDetails ? (
                 <div className="slider-stack">
                   <label className="slider-field">
                     <span>床 幅</span>
@@ -1513,37 +2102,205 @@ export function EditorApp() {
                     <strong>{sceneState.ground.plateFloat}</strong>
                   </label>
                 </div>
-              </div>
-            </details>
+                ) : null}
+                </div>
+              </section>
+            ) : null}
 
-            <details className="panel-details" open>
-              <summary id="shot-inspector">
-                <span className="panel-label">構図</span>
-                <strong>カメラと光</strong>
-              </summary>
-              <div className="panel-details-body">
-                <dl className="definition-list">
-                  <div>
-                    <dt>FOV</dt>
-                    <dd>{shotSelection.activeShot.camera.fov}</dd>
+            {activeInspector === "camera" ? (
+              <section className="panel-details panel-details-static">
+                <div className="panel-details-summary">
+                  <span className="panel-label">カメラ</span>
+                  <strong>位置と向き</strong>
+                </div>
+                <div className="panel-details-body">
+                  <div className="quick-action-row">
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetCameraAdjustments}>
+                      リセット
+                    </button>
                   </div>
-                  <div>
-                    <dt>camera</dt>
-                    <dd>[{shotSelection.activeShot.camera.position.join(", ")}]</dd>
+                  <div className="vector-pad-stack">
+                    {renderVectorPad("位置", (axis, delta) =>
+                      nudgeShotVector("position", axis, delta)
+                    )}
+                    {renderVectorPad("向き", (axis, delta) =>
+                      nudgeShotVector("target", axis, delta)
+                    )}
                   </div>
-                  <div>
-                    <dt>target</dt>
-                    <dd>[{shotSelection.activeShot.camera.target.join(", ")}]</dd>
+                  <div className="slider-stack">
+                    <label className="slider-field">
+                      <span>FOV</span>
+                      <input
+                        type="range"
+                        min="6"
+                        max="60"
+                        step="1"
+                        value={shotSelection.activeShot.camera.fov}
+                        onChange={(event) => setShotFov(Number(event.target.value))}
+                      />
+                      <strong>{shotSelection.activeShot.camera.fov}</strong>
+                    </label>
                   </div>
-                  <div>
-                    <dt>注視対象</dt>
-                    <dd>{shotSelection.activeShot.dof.focusObject ?? "none"}</dd>
+                  {showInspectorDetails ? (
+                    <dl className="definition-list">
+                      <div>
+                        <dt>camera</dt>
+                        <dd>[{shotSelection.activeShot.camera.position.join(", ")}]</dd>
+                      </div>
+                      <div>
+                        <dt>target</dt>
+                        <dd>[{shotSelection.activeShot.camera.target.join(", ")}]</dd>
+                      </div>
+                    </dl>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+
+            {activeInspector === "light" ? (
+              <section className="panel-details panel-details-static">
+                <div className="panel-details-summary">
+                  <span className="panel-label">光</span>
+                  <strong>主光源</strong>
+                </div>
+                <div className="panel-details-body">
+                  <div className="quick-action-row">
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetLightAdjustments}>
+                      リセット
+                    </button>
                   </div>
-                  <div>
-                    <dt>ぼかし</dt>
-                    <dd>{shotSelection.activeShot.dof.blurStrength}</dd>
+                  <dl className="definition-list">
+                    <div>
+                      <dt>light</dt>
+                      <dd>[{shotSelection.activeShot.lighting.directional.position.join(", ")}]</dd>
+                    </div>
+                    <div>
+                      <dt>強さ</dt>
+                      <dd>{shotSelection.activeShot.lighting.directional.intensity}</dd>
+                    </div>
+                    <div>
+                      <dt>環境光</dt>
+                      <dd>{shotSelection.activeShot.lighting.ambient.intensity}</dd>
+                    </div>
+                  </dl>
+                  <div className="slider-stack">
+                    <label className="slider-field">
+                      <span>光X</span>
+                      <input type="range" min="-180" max="180" step="1" value={shotSelection.activeShot.lighting.directional.position[0]} onChange={(event) => setDirectionalLightAxis(0, Number(event.target.value))} />
+                      <strong>{shotSelection.activeShot.lighting.directional.position[0]}</strong>
+                    </label>
+                    <label className="slider-field">
+                      <span>光Y</span>
+                      <input type="range" min="0" max="180" step="1" value={shotSelection.activeShot.lighting.directional.position[1]} onChange={(event) => setDirectionalLightAxis(1, Number(event.target.value))} />
+                      <strong>{shotSelection.activeShot.lighting.directional.position[1]}</strong>
+                    </label>
+                    <label className="slider-field">
+                      <span>光Z</span>
+                      <input type="range" min="-180" max="180" step="1" value={shotSelection.activeShot.lighting.directional.position[2]} onChange={(event) => setDirectionalLightAxis(2, Number(event.target.value))} />
+                      <strong>{shotSelection.activeShot.lighting.directional.position[2]}</strong>
+                    </label>
+                    <label className="slider-field">
+                      <span>主光源</span>
+                      <input type="range" min="0" max="3" step="0.01" value={shotSelection.activeShot.lighting.directional.intensity} onChange={(event) => setShotDirectional(Number(event.target.value))} />
+                      <strong>{shotSelection.activeShot.lighting.directional.intensity}</strong>
+                    </label>
+                    <label className="slider-field">
+                      <span>環境光</span>
+                      <input type="range" min="0" max="3" step="0.01" value={shotSelection.activeShot.lighting.ambient.intensity} onChange={(event) => setShotAmbient(Number(event.target.value))} />
+                      <strong>{shotSelection.activeShot.lighting.ambient.intensity}</strong>
+                    </label>
                   </div>
-                </dl>
+                </div>
+              </section>
+            ) : null}
+
+            {activeInspector === "look" ? (
+              <section className="panel-details panel-details-static">
+                <div className="panel-details-summary">
+                  <span className="panel-label">見え方</span>
+                  <strong>レンズ / DOF / 露出</strong>
+                </div>
+                <div className="panel-details-body">
+                <div className="quick-action-row">
+                  <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetLookAdjustments}>
+                    リセット
+                  </button>
+                </div>
+                <div className="property-chip-group">
+                  <span className="property-chip-group-title">ルック preset</span>
+                  <div className="quick-action-row">
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => applyLookPreset("natural")}>
+                      自然
+                    </button>
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => applyLookPreset("miniature")}>
+                      ミニチュア
+                    </button>
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => applyLookPreset("dramatic")}>
+                      ドラマ
+                    </button>
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => applyLookPreset("crisp")}>
+                      クリア
+                    </button>
+                  </div>
+                </div>
+
+                <div className="property-chip-group">
+                  <span className="property-chip-group-title">DOF</span>
+                  <div className="quick-action-row">
+                    <button
+                      type="button"
+                      className={
+                        shotSelection.activeShot.dof.enabled
+                          ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                          : "toolbar-chip toolbar-chip-button"
+                      }
+                      onClick={() => setShotDofEnabled(true)}
+                    >
+                      ON
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        !shotSelection.activeShot.dof.enabled
+                          ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                          : "toolbar-chip toolbar-chip-button"
+                      }
+                      onClick={() => setShotDofEnabled(false)}
+                    >
+                      OFF
+                    </button>
+                  </div>
+                </div>
+
+                <div className="property-chip-group">
+                  <span className="property-chip-group-title">注視モード</span>
+                  <div className="quick-action-row">
+                    <button
+                      type="button"
+                      className={
+                        shotSelection.activeShot.dof.focusObject
+                          ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                          : "toolbar-chip toolbar-chip-button"
+                      }
+                      onClick={() => setShotFocusObject(selectedPlacement?.id)}
+                      disabled={!selectedPlacement}
+                    >
+                      素材追従
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        !shotSelection.activeShot.dof.focusObject
+                          ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                          : "toolbar-chip toolbar-chip-button"
+                      }
+                      onClick={setShotFocusPointFromTarget}
+                    >
+                      手動
+                    </button>
+                  </div>
+                </div>
+
                 <div className="slider-stack">
                   <label className="slider-field">
                     <span>FOV</span>
@@ -1570,6 +2327,56 @@ export function EditorApp() {
                     <strong>{shotSelection.activeShot.dof.blurStrength}</strong>
                   </label>
                   <label className="slider-field">
+                    <span>露出</span>
+                    <input
+                      type="range"
+                      min="0.8"
+                      max="2.4"
+                      step="0.01"
+                      value={previewExposure}
+                      onChange={(event) => setPreviewExposure(Number(event.target.value))}
+                    />
+                    <strong>{previewExposure.toFixed(2)}</strong>
+                  </label>
+                  {showInspectorDetails ? (
+                    <>
+                  <label className="slider-field">
+                    <span>注視X</span>
+                    <input
+                      type="range"
+                      min="-160"
+                      max="160"
+                      step="1"
+                      value={(shotSelection.activeShot.dof.focusPoint ?? shotSelection.activeShot.camera.target)[0]}
+                      onChange={(event) => setShotFocusPointAxis(0, Number(event.target.value))}
+                    />
+                    <strong>{(shotSelection.activeShot.dof.focusPoint ?? shotSelection.activeShot.camera.target)[0]}</strong>
+                  </label>
+                  <label className="slider-field">
+                    <span>注視Y</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="160"
+                      step="1"
+                      value={(shotSelection.activeShot.dof.focusPoint ?? shotSelection.activeShot.camera.target)[1]}
+                      onChange={(event) => setShotFocusPointAxis(1, Number(event.target.value))}
+                    />
+                    <strong>{(shotSelection.activeShot.dof.focusPoint ?? shotSelection.activeShot.camera.target)[1]}</strong>
+                  </label>
+                  <label className="slider-field">
+                    <span>注視Z</span>
+                    <input
+                      type="range"
+                      min="-160"
+                      max="160"
+                      step="1"
+                      value={(shotSelection.activeShot.dof.focusPoint ?? shotSelection.activeShot.camera.target)[2]}
+                      onChange={(event) => setShotFocusPointAxis(2, Number(event.target.value))}
+                    />
+                    <strong>{(shotSelection.activeShot.dof.focusPoint ?? shotSelection.activeShot.camera.target)[2]}</strong>
+                  </label>
+                  <label className="slider-field">
                     <span>主光源</span>
                     <input
                       type="range"
@@ -1593,235 +2400,207 @@ export function EditorApp() {
                     />
                     <strong>{shotSelection.activeShot.lighting.ambient.intensity}</strong>
                   </label>
-                  <label className="slider-field">
-                    <span>露出</span>
-                    <input
-                      type="range"
-                      min="0.8"
-                      max="2.4"
-                      step="0.01"
-                      value={previewExposure}
-                      onChange={(event) => setPreviewExposure(Number(event.target.value))}
-                    />
-                    <strong>{previewExposure.toFixed(2)}</strong>
-                  </label>
+                    </>
+                  ) : null}
                 </div>
-                <div className="nudge-grid">
-                  <button type="button" className="nudge-button" onClick={() => adjustShotFov(-1)}>
-                    FOV -1
+                {showInspectorDetails ? (
+                <div className="quick-action-row quick-action-row-stack">
+                  <button
+                    type="button"
+                    className="toolbar-chip toolbar-chip-button"
+                    onClick={() => setShotFocusObject(selectedPlacement?.id)}
+                    disabled={!selectedPlacement}
+                  >
+                    素材を注視
                   </button>
-                  <button type="button" className="nudge-button" onClick={() => adjustShotFov(1)}>
-                    FOV +1
+                  <button
+                    type="button"
+                    className="toolbar-chip toolbar-chip-button"
+                    onClick={setShotFocusPointFromSelectedPlacement}
+                    disabled={!selectedPlacement}
+                  >
+                    素材位置を注視点に
                   </button>
-                  <button type="button" className="nudge-button" onClick={() => adjustShotBlur(-0.02)}>
-                    ぼかし -0.02
+                  <button
+                    type="button"
+                    className="toolbar-chip toolbar-chip-button"
+                    onClick={setShotFocusPointFromTarget}
+                  >
+                    camera target を注視点に
                   </button>
-                  <button type="button" className="nudge-button" onClick={() => adjustShotBlur(0.02)}>
-                    ぼかし +0.02
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => adjustShotDirectional(-0.05)}>
-                    主光源 -0.05
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => adjustShotDirectional(0.05)}>
-                    主光源 +0.05
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => adjustShotAmbient(-0.05)}>
-                    環境光 -0.05
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => adjustShotAmbient(0.05)}>
-                    環境光 +0.05
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("position", 0, -2)}>
-                    camera X -2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("position", 0, 2)}>
-                    camera X +2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("position", 1, -2)}>
-                    camera Y -2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("position", 1, 2)}>
-                    camera Y +2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("position", 2, -2)}>
-                    camera Z -2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("position", 2, 2)}>
-                    camera Z +2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("target", 0, -2)}>
-                    target X -2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("target", 0, 2)}>
-                    target X +2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("target", 1, -2)}>
-                    target Y -2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("target", 1, 2)}>
-                    target Y +2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("target", 2, -2)}>
-                    target Z -2
-                  </button>
-                  <button type="button" className="nudge-button" onClick={() => nudgeShotVector("target", 2, 2)}>
-                    target Z +2
+                  <button
+                    type="button"
+                    className="toolbar-chip toolbar-chip-button"
+                    onClick={() => setShotFocusObject(undefined)}
+                  >
+                    素材固定を解除
                   </button>
                 </div>
-              </div>
-            </details>
+                ) : null}
+                </div>
+              </section>
+            ) : null}
 
-            <details className="panel-details" open>
-              <summary>
-                <span className="panel-label">変形</span>
-                <strong>移動と素材調整</strong>
-              </summary>
-              <div className="panel-details-body">
+            {activeInspector === "object" ? (
+              <section className="panel-details panel-details-static">
+                <div className="panel-details-summary">
+                  <span className="panel-label">素材</span>
+                  <strong>オブジェクト</strong>
+                </div>
+                <div className="panel-details-body">
+                <div className="quick-action-row">
+                  <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetObjectAdjustments} disabled={!selectedPlacement}>
+                    リセット
+                  </button>
+                  <button type="button" className="toolbar-chip toolbar-chip-button" onClick={removeSelectedPlacement} disabled={!selectedPlacement}>
+                    削除
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      transformMode === "move"
+                        ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                        : "toolbar-chip toolbar-chip-button"
+                    }
+                    onClick={() => setTransformMode("move")}
+                  >
+                    移動
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      transformMode === "rotate"
+                        ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                        : "toolbar-chip toolbar-chip-button"
+                    }
+                    onClick={() => setTransformMode("rotate")}
+                  >
+                    回転
+                  </button>
+                </div>
                 {selectedAsset && selectedPlacement ? (
                   <>
-                    <dl className="definition-list">
-                      <div>
-                        <dt>assetId</dt>
-                        <dd>{selectedAsset.assetId}</dd>
-                      </div>
-                      <div>
-                        <dt>layer</dt>
-                        <dd>{selectedPlacement.layer}</dd>
-                      </div>
-                      <div>
-                        <dt>座標</dt>
-                        <dd>[{selectedPlacement.position.join(", ")}]</dd>
-                      </div>
-                    </dl>
-                    <div className="nudge-grid">
-                      <button type="button" className="nudge-button" onClick={() => nudgeSelectedPlacement(0, -1)}>
-                        X -1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => nudgeSelectedPlacement(0, 1)}>
-                        X +1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => nudgeSelectedPlacement(1, -1)}>
-                        Y -1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => nudgeSelectedPlacement(1, 1)}>
-                        Y +1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => nudgeSelectedPlacement(2, -1)}>
-                        Z -1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => nudgeSelectedPlacement(2, 1)}>
-                        Z +1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelWidth", -1)}>
-                        幅 -1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelWidth", 1)}>
-                        幅 +1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelHeight", -1)}>
-                        高さ -1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelHeight", 1)}>
-                        高さ +1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelDepth", -1)}>
-                        奥行き -1
-                      </button>
-                      <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelDepth", 1)}>
-                        奥行き +1
-                      </button>
-                    </div>
-                    <div className="quick-action-row quick-action-row-stack">
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedAssetType("character")}>
-                        character
-                      </button>
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedAssetType("foreground")}>
-                        foreground
-                      </button>
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedAssetType("background")}>
-                        background
-                      </button>
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedPlacementLayer("main")}>
-                        layer main
-                      </button>
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedPlacementLayer("foreground")}>
-                        layer foreground
-                      </button>
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedPlacementLayer("background")}>
-                        layer background
-                      </button>
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedPlacementVisibility(true)}>
-                        表示
-                      </button>
-                      <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedPlacementVisibility(false)}>
-                        非表示
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <p className="panel-copy">ステージ上の素材を選ぶと、ここに最小限の調整だけ出ます。</p>
-                )}
-              </div>
-            </details>
+                    <section className="inspector-tree">
+                      <header className="inspector-tree-node inspector-tree-node-root">
+                        <div className="inspector-tree-bullet" />
+                        <div className="inspector-tree-content">
+                          <strong>{selectedPlacement.id}</strong>
+                          <span>{selectedAsset.assetId}</span>
+                          <span>[{selectedPlacement.position.join(", ")}]</span>
+                        </div>
+                      </header>
 
-            <details className="panel-details">
-              <summary id="scene-export">
-                <span className="panel-label">保存</span>
-                <strong>Scene JSON</strong>
-              </summary>
-              <div className="panel-details-body">
-                <div className="quick-action-row">
-                  <button type="button" className="toolbar-chip toolbar-chip-button" onClick={copySceneJson}>
-                    JSON をコピー
-                  </button>
-                  <button type="button" className="toolbar-chip toolbar-chip-button" onClick={downloadSceneJson}>
-                    JSON を保存
-                  </button>
-                </div>
-                <details className="export-details">
-                  <summary>JSON を開く</summary>
-                  <pre className="export-preview">{exportedSceneJson}</pre>
-                </details>
-              </div>
-            </details>
-          </aside>
-        ) : null}
-      </section>
+                      <details className="inspector-tree-branch" open>
+                        <summary>変形</summary>
+                        <div className="inspector-tree-panel">
+                          {renderVectorPad("移動", (axis, delta) => nudgeSelectedPlacement(axis, delta))}
+                          <div className="quick-action-row">
+                            <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedPlacementRotationY((selectedPlacement.rotationY ?? 0) - 15)}>回転 -15°</button>
+                            <button type="button" className="toolbar-chip toolbar-chip-button" onClick={() => setSelectedPlacementRotationY((selectedPlacement.rotationY ?? 0) + 15)}>回転 +15°</button>
+                          </div>
+                          <label className="slider-field">
+                            <span>Y回転</span>
+                            <input
+                              type="range"
+                              min="-180"
+                              max="180"
+                              step="1"
+                              value={selectedPlacement.rotationY ?? 0}
+                              onChange={(event) => setSelectedPlacementRotationY(Number(event.target.value))}
+                            />
+                            <strong>{selectedPlacement.rotationY ?? 0}°</strong>
+                          </label>
+                          {showInspectorDetails ? (
+                          <div className="nudge-grid">
+                            <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelWidth", -1)}>幅 -1</button>
+                            <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelWidth", 1)}>幅 +1</button>
+                            <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelHeight", -1)}>高さ -1</button>
+                            <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelHeight", 1)}>高さ +1</button>
+                            <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelDepth", -1)}>奥行き -1</button>
+                            <button type="button" className="nudge-button" onClick={() => adjustSelectedAssetDimension("pixelDepth", 1)}>奥行き +1</button>
+                          </div>
+                          ) : null}
+                        </div>
+                      </details>
 
-      <section className="editor-status-bar">
-        <span>状態: {statusMessage}</span>
-        <span>選択中: {selectedPlacementId || "none"}</span>
-        <span>履歴: {historyPast.length} / redo {historyFuture.length}</span>
-        <span>Grid: 1 unit snap</span>
-        <span>下書き: {draftSavedAt ? new Date(draftSavedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "none"}</span>
-        <span>Route: {window.location.pathname}</span>
-      </section>
+                      <details className="inspector-tree-branch" open>
+                        <summary>質感</summary>
+                        <div className="inspector-tree-panel">
+                          <div className="quick-action-row">
+                            <button
+                              type="button"
+                              className={
+                                (selectedPlacement.materialPreset ?? "default") === "default"
+                                  ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                                  : "toolbar-chip toolbar-chip-button"
+                              }
+                              onClick={() => setSelectedPlacementMaterialPreset("default")}
+                            >
+                              ◻ 標準
+                            </button>
+                            <button
+                              type="button"
+                              className={
+                                selectedPlacement.materialPreset === "plastic"
+                                  ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                                  : "toolbar-chip toolbar-chip-button"
+                              }
+                              onClick={() => setSelectedPlacementMaterialPreset("plastic")}
+                            >
+                              ◌ プラスチック
+                            </button>
+                            <button
+                              type="button"
+                              className={
+                                selectedPlacement.materialPreset === "metal"
+                                  ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                                  : "toolbar-chip toolbar-chip-button"
+                              }
+                              onClick={() => setSelectedPlacementMaterialPreset("metal")}
+                            >
+                              ✦ メタル
+                            </button>
+                            <button
+                              type="button"
+                              className={
+                                selectedPlacement.materialPreset === "mirror"
+                                  ? "toolbar-chip toolbar-chip-button toolbar-chip-active"
+                                  : "toolbar-chip toolbar-chip-button"
+                              }
+                              onClick={() => setSelectedPlacementMaterialPreset("mirror")}
+                            >
+                              ✧ ミラー
+                            </button>
+                          </div>
+                        </div>
+                      </details>
 
-      <nav className="mobile-action-dock" aria-label="モバイル操作">
-        <button
-          type="button"
-          className={leftPanelOpen ? "mobile-dock-button mobile-dock-button-active" : "mobile-dock-button"}
-          onClick={() => setLeftPanelOpen((current) => !current)}
-        >
-          素材
-        </button>
-        <button
-          type="button"
-          className={rightPanelOpen ? "mobile-dock-button mobile-dock-button-active" : "mobile-dock-button"}
-          onClick={() => setRightPanelOpen((current) => !current)}
-        >
-          設定
-        </button>
-        <button type="button" className="mobile-dock-button" onClick={framePlacementInShot}>
-          寄せる
-        </button>
-        <button type="button" className="mobile-dock-button" onClick={setTopDownShot}>
-          俯瞰
-        </button>
-        <button type="button" className="mobile-dock-button" onClick={undoEditorChange} disabled={!canUndo}>
-          戻す
-        </button>
-      </nav>
-    </main>
-  );
-}
+                      {showInspectorDetails ? (
+                      <details className="inspector-tree-branch">
+                        <summary>分類</summary>
+                        <div className="inspector-tree-panel">
+                          <div className="property-chip-group">
+                            <span className="property-chip-group-title">種別</span>
+                            <div className="quick-action-row">
+                              <button type="button" className={selectedAsset.type === "character" ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedAssetType("character")}>キャラクター</button>
+                              <button type="button" className={selectedAsset.type === "foreground" ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedAssetType("foreground")}>前景</button>
+                              <button type="button" className={selectedAsset.type === "background" ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedAssetType("background")}>背景</button>
+                            </div>
+                          </div>
+                          <div className="property-chip-group">
+                            <span className="property-chip-group-title">レイヤー</span>
+                            <div className="quick-action-row">
+                              <button type="button" className={selectedPlacement.layer === "main" ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedPlacementLayer("main")}>main</button>
+                              <button type="button" className={selectedPlacement.layer === "foreground" ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedPlacementLayer("foreground")}>foreground</button>
+                              <button type="button" className={selectedPlacement.layer === "background" ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedPlacementLayer("background")}>background</button>
+                            </div>
+                          </div>
+                          <div className="property-chip-group">
+                            <span className="property-chip-group-title">表示</span>
+                            <div className="quick-action-row">
+                              <button type="button" className={selectedPlacement.visible !== false ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedPlacementVisibility(true)}>表示</button>
+                              <button type="button" className={selectedPlacement.visible === false ? "toolbar-chip toolbar-chip-button toolbar-chip-active" : "toolbar-chip toolbar-chip-button"} onClick={() => setSelectedPlacementVisibility(false)}>非表示</button>
+                            </div>
+                          </div>
+                        </div>
+                

@@ -26,9 +26,11 @@ Pixel Showcase Engine は、ドット絵を3D空間内で"展示・演出"する
 - [Visual References](./docs/references/)
 - [AI Prompt Assets](./ai/prompts/)
 - [AI Skills](./ai/skills/)
+- [UI Technical Artist Skill](./ai/skills/ui-technical-artist.md)
 - [MVP1 Roadmap](./docs/mvp1-roadmap.md)
 - [UI Self Review](./docs/ui-self-review.md)
 - [GitHub Workflow](./docs/github-workflow.md)
+- [Editor UI Recovery Plan](./docs/editor-ui-recovery-plan.md)
 
 ## 現在の実装前提
 

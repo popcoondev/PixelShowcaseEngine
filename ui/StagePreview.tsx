@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createStagePreview } from "../rendering/createStagePreview";
+import * as stagePreviewModule from "../rendering/createStagePreview";
 import type {
   SceneDefinition,
   ShotDefinition
@@ -13,17 +13,32 @@ interface StagePreviewProps {
   activeShotId: string;
   availableShots: string[];
   defaultShotId: string;
+  title?: string;
+  showShotLabel?: boolean;
+  compact?: boolean;
+  showHeader?: boolean;
   selectedPlacementId?: string;
+  selectedRigTarget?: "camera" | "light" | "camera-target" | null;
   onSelectPlacement?: (placementId: string) => void;
+  onSelectRigTarget?: (target: "camera" | "light" | "camera-target") => void;
   onDragPlacement?: (placementId: string, position: [number, number, number]) => void;
+  onRotatePlacement?: (placementId: string, rotationY: number) => void;
+  onDragRigTarget?: (target: "camera" | "light" | "camera-target", position: [number, number, number]) => void;
+  onNudgeCameraTarget?: (axis: 0 | 1 | 2, delta: number) => void;
   onBeginDragPlacement?: (placementId: string) => void;
   dragAxis?: "free" | "x" | "y" | "z";
+  transformMode?: "move" | "rotate";
+  rotateAxis?: "x" | "y" | "z";
   previewExposure?: number;
   editorMode?: boolean;
   onCameraInfoChange?: (info: {
     azimuthDeg: number;
     polarDeg: number;
     distance: number;
+  }) => void;
+  onCameraTransformChange?: (camera: {
+    position: [number, number, number];
+    target: [number, number, number];
   }) => void;
 }
 
@@ -34,23 +49,38 @@ export function StagePreview({
   activeShotId = "main",
   availableShots = [],
   defaultShotId = "main",
+  title,
+  showShotLabel = false,
+  compact = false,
+  showHeader = true,
   selectedPlacementId,
+  selectedRigTarget,
   onSelectPlacement,
+  onSelectRigTarget,
   onDragPlacement,
+  onRotatePlacement,
+  onDragRigTarget,
+  onNudgeCameraTarget,
   onBeginDragPlacement,
   dragAxis = "free",
+  transformMode = "move",
+  rotateAxis = "y",
   previewExposure = 1.35,
   editorMode = false,
-  onCameraInfoChange
+  onCameraInfoChange,
+  onCameraTransformChange
 }: StagePreviewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const createPreview =
+    "createStagePreview" in stagePreviewModule &&
+    typeof stagePreviewModule.createStagePreview === "function"
+      ? stagePreviewModule.createStagePreview
+      : typeof stagePreviewModule.default === "function"
+        ? stagePreviewModule.default
+        : null;
+  const previewRef = useRef<ReturnType<NonNullable<typeof createPreview>> | null>(null);
+  const previousShotIdRef = useRef(activeShotId);
   const [previewError, setPreviewError] = useState("");
-  const headerMessage = editorMode
-    ? "左ドラッグで素材移動。視点はドラッグとホイールで調整できます。"
-    : "保存済み Scene / Shot を使って現在の構図を表示します。";
-  const footerMessage = editorMode
-    ? "素材をクリックで選択し、ドラッグで移動。ホイールでズーム、右ドラッグで視点調整。"
-    : "ステージ上の素材は直接クリックで選択でき、ドラッグで位置を動かせます。";
 
   useEffect(() => {
     const mountNode = mountRef.current;
@@ -58,21 +88,33 @@ export function StagePreview({
       return;
     }
 
+    if (!createPreview) {
+      setPreviewError("createStagePreview export が見つかりません");
+      return;
+    }
+
     setPreviewError("");
 
-    let preview: ReturnType<typeof createStagePreview> | null = null;
+    let preview: ReturnType<NonNullable<typeof createPreview>> | null = null;
 
     try {
-      preview = createStagePreview(mountNode, scene, shot, resolvedObjects, {
+      preview = createPreview(mountNode, scene, shot, resolvedObjects, {
         selectedPlacementId,
         onSelectPlacement,
+        onSelectRigTarget,
         onDragPlacement,
+        onRotatePlacement,
+        onDragRigTarget,
         onBeginDragPlacement,
         dragAxis,
+        transformMode,
+        rotateAxis,
         previewExposure,
         editorMode,
-        onCameraInfoChange
+        onCameraInfoChange,
+        onCameraTransformChange
       });
+      previewRef.current = preview;
     } catch (error) {
       const message =
         error instanceof Error ? error.stack || error.message : String(error);
@@ -95,44 +137,102 @@ export function StagePreview({
     return () => {
       resizeObserver.disconnect();
       preview.dispose();
+      previewRef.current = null;
     };
-  }, [dragAxis, editorMode, onBeginDragPlacement, onCameraInfoChange, onDragPlacement, onSelectPlacement, previewExposure, resolvedObjects, scene, selectedPlacementId, shot]);
+  }, []);
+
+  useEffect(() => {
+    if (!previewRef.current) {
+      return;
+    }
+
+    try {
+      previewRef.current.update(scene, shot, resolvedObjects, {
+        selectedPlacementId,
+        onSelectPlacement,
+        onSelectRigTarget,
+        onDragPlacement,
+        onRotatePlacement,
+        onDragRigTarget,
+        onBeginDragPlacement,
+        dragAxis,
+        transformMode,
+        rotateAxis,
+        previewExposure,
+        editorMode,
+        onCameraInfoChange,
+        onCameraTransformChange
+      }, {
+        resetCamera:
+          !editorMode || previousShotIdRef.current !== activeShotId
+      });
+      previousShotIdRef.current = activeShotId;
+      setPreviewError("");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.stack || error.message : String(error);
+      setPreviewError(message);
+    }
+  }, [
+    activeShotId,
+    dragAxis,
+    editorMode,
+    onBeginDragPlacement,
+    onCameraInfoChange,
+    onCameraTransformChange,
+    onDragPlacement,
+    onRotatePlacement,
+    onDragRigTarget,
+    onSelectPlacement,
+    onSelectRigTarget,
+    previewExposure,
+    resolvedObjects,
+    scene,
+    selectedPlacementId,
+    selectedRigTarget,
+    shot,
+    transformMode,
+    rotateAxis
+  ]);
 
   return (
-    <section className="stage-card">
-      <header className="stage-header">
-        <div>
-          <p className="panel-label">プレビュー</p>
-          <h2>{editorMode ? "ステージ編集" : "ステージ表示"}</h2>
-        </div>
-        <div className="stage-header-meta">
-          <p>{headerMessage}</p>
-          <div className="shot-chip-row">
-            {availableShots.map((shotId) => {
-              const href =
-                shotId === defaultShotId
-                  ? window.location.pathname
-                  : `${window.location.pathname}?shot=${encodeURIComponent(shotId)}`;
-
-              return (
-                <a
-                  key={shotId}
-                  href={href}
-                  className={
-                    shotId === activeShotId
-                      ? "shot-chip shot-chip-active"
-                      : "shot-chip"
-                  }
-                >
-                  {shotId}
-                </a>
-              );
-            })}
+    <section className={compact ? "stage-card stage-card-compact" : "stage-card"}>
+      {showHeader ? (
+        <header className="stage-header">
+          <div>
+            <h2>{title ?? "Preview"}</h2>
           </div>
-        </div>
-      </header>
+          {showShotLabel ? (
+            <div className="stage-header-meta">
+              <span className="toolbar-chip">{activeShotId}</span>
+            </div>
+          ) : null}
+        </header>
+      ) : null}
 
       <div ref={mountRef} className="stage-canvas">
+        {editorMode && !compact && (selectedRigTarget === "camera" || selectedRigTarget === "camera-target") && onNudgeCameraTarget ? (
+          <div className="camera-target-overlay">
+            <span className="panel-label">camera target</span>
+            <div className="camera-target-pad">
+              <button type="button" className="camera-target-pad-button" onClick={() => onNudgeCameraTarget(1, 2)}>
+                ↑
+              </button>
+              <button type="button" className="camera-target-pad-button" onClick={() => onNudgeCameraTarget(0, -2)}>
+                ←
+              </button>
+              <button type="button" className="camera-target-pad-button camera-target-pad-center" onClick={() => onSelectRigTarget?.("camera-target")}>
+                ◎
+              </button>
+              <button type="button" className="camera-target-pad-button" onClick={() => onNudgeCameraTarget(0, 2)}>
+                →
+              </button>
+              <button type="button" className="camera-target-pad-button" onClick={() => onNudgeCameraTarget(1, -2)}>
+                ↓
+              </button>
+            </div>
+          </div>
+        ) : null}
         {previewError ? (
           <div className="stage-fallback">
             <strong>プレビューを初期化できませんでした</strong>
@@ -140,10 +240,8 @@ export function StagePreview({
           </div>
         ) : null}
       </div>
-
-      <footer className="stage-footer">
-        <p>{footerMessage}</p>
-      </footer>
     </section>
   );
 }
+
+export default StagePreview;

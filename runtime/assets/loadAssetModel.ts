@@ -12,7 +12,7 @@ import {
   Vector3
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { AssetMetadata } from "../scene/types";
+import type { AssetMetadata, MaterialPreset } from "../scene/types";
 
 const loader = new GLTFLoader();
 const assetCache = new Map<string, Promise<Group>>();
@@ -21,6 +21,7 @@ const dotplateMaterialCache = new Map<string, MeshStandardMaterial>();
 
 interface DotplateLayer {
   color: string;
+  opacity?: number;
   height: number;
   pixels: [number, number][];
 }
@@ -32,6 +33,51 @@ interface DotplateJsonAsset {
   pixelWidth: number;
   pixelHeight: number;
   layers: DotplateLayer[];
+}
+
+type DotplateColorInput =
+  | string
+  | [number, number, number]
+  | [number, number, number, number]
+  | {
+      r?: number;
+      g?: number;
+      b?: number;
+      a?: number;
+      alpha?: number;
+      hex?: string;
+      value?: string;
+    };
+
+interface DotplatePaletteEntry {
+  color?: DotplateColorInput;
+  hex?: string;
+  value?: string;
+  alpha?: number;
+  a?: number;
+}
+
+interface DotplatePixelObject {
+  x?: number;
+  y?: number;
+  color?: DotplateColorInput;
+  rgba?: DotplateColorInput;
+  fill?: DotplateColorInput;
+  height?: number;
+  z?: number;
+  alpha?: number;
+  a?: number;
+  paletteIndex?: number;
+  palette?: number;
+  colorIndex?: number;
+  index?: number;
+  visible?: boolean;
+  transparent?: boolean;
+}
+
+interface DotplateNormalizedColor {
+  hex: string;
+  opacity: number;
 }
 
 function applyNearestFiltering(texture: Texture | null | undefined) {
@@ -79,6 +125,281 @@ function smoothImportedMesh(mesh: Mesh) {
     typedMaterial.flatShading = false;
     typedMaterial.needsUpdate = true;
   }
+}
+
+function getMaterialPresetValues(preset: MaterialPreset = "default") {
+  if (preset === "plastic") {
+    return {
+      roughness: 0.42,
+      metalness: 0.08,
+      envMapIntensity: 0.5
+    };
+  }
+
+  if (preset === "metal") {
+    return {
+      roughness: 0.22,
+      metalness: 0.88,
+      envMapIntensity: 0.95
+    };
+  }
+
+  if (preset === "mirror") {
+    return {
+      roughness: 0.05,
+      metalness: 1,
+      envMapIntensity: 1.1
+    };
+  }
+
+  return {
+    roughness: 0.9,
+    metalness: 0.02,
+    envMapIntensity: 0.3
+  };
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function toHexChannel(value: number): string {
+  return Math.max(0, Math.min(255, Math.round(value)))
+    .toString(16)
+    .padStart(2, "0");
+}
+
+function normalizeColorValue(
+  input: DotplateColorInput | null | undefined,
+  fallbackOpacity = 1
+): DotplateNormalizedColor | null {
+  if (!input) {
+    return null;
+  }
+
+  if (typeof input === "string") {
+    const value = input.trim();
+
+    if (value === "transparent") {
+      return { hex: "#000000", opacity: 0 };
+    }
+
+    if (/^#?[0-9a-f]{8}$/iu.test(value)) {
+      const hex = value.startsWith("#") ? value.slice(1) : value;
+      const opacity = clamp01(parseInt(hex.slice(6, 8), 16) / 255);
+      return {
+        hex: `#${hex.slice(0, 6)}`,
+        opacity
+      };
+    }
+
+    if (/^#?[0-9a-f]{6}$/iu.test(value)) {
+      return {
+        hex: value.startsWith("#") ? value : `#${value}`,
+        opacity: fallbackOpacity
+      };
+    }
+
+    const rgbaMatch = value.match(
+      /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/iu
+    );
+    if (rgbaMatch) {
+      const [, r, g, b, a] = rgbaMatch;
+      return {
+        hex: `#${toHexChannel(Number(r))}${toHexChannel(Number(g))}${toHexChannel(Number(b))}`,
+        opacity: a ? clamp01(Number(a)) : fallbackOpacity
+      };
+    }
+  }
+
+  if (Array.isArray(input)) {
+    if (input.length >= 3) {
+      const [r = 0, g = 0, b = 0, a = fallbackOpacity] = input;
+      return {
+        hex: `#${toHexChannel(r)}${toHexChannel(g)}${toHexChannel(b)}`,
+        opacity:
+          input.length >= 4
+            ? clamp01(a > 1 ? a / 255 : a)
+            : fallbackOpacity
+      };
+    }
+    return null;
+  }
+
+  if (typeof input === "object") {
+    if (typeof input.hex === "string") {
+      return normalizeColorValue(input.hex, input.alpha ?? input.a ?? fallbackOpacity);
+    }
+    if (typeof input.value === "string") {
+      return normalizeColorValue(input.value, input.alpha ?? input.a ?? fallbackOpacity);
+    }
+    if (
+      typeof input.r === "number" &&
+      typeof input.g === "number" &&
+      typeof input.b === "number"
+    ) {
+      return {
+        hex: `#${toHexChannel(input.r)}${toHexChannel(input.g)}${toHexChannel(input.b)}`,
+        opacity: clamp01(
+          typeof input.alpha === "number"
+            ? input.alpha > 1
+              ? input.alpha / 255
+              : input.alpha
+            : typeof input.a === "number"
+              ? input.a > 1
+                ? input.a / 255
+                : input.a
+              : fallbackOpacity
+        )
+      };
+    }
+  }
+
+  return null;
+}
+
+function resolvePaletteColor(
+  palette: DotplatePaletteEntry[] | undefined,
+  pixel: DotplatePixelObject
+): DotplateNormalizedColor | null {
+  const index =
+    pixel.paletteIndex ??
+    pixel.palette ??
+    pixel.colorIndex ??
+    pixel.index;
+
+  if (typeof index !== "number" || !palette?.[index]) {
+    return null;
+  }
+
+  const entry = palette[index];
+  return normalizeColorValue(
+    entry.color ?? entry.hex ?? entry.value,
+    entry.alpha ?? entry.a ?? 1
+  );
+}
+
+function normalizePixels(
+  pixels: unknown
+): [number, number][] {
+  if (!Array.isArray(pixels)) {
+    return [];
+  }
+
+  return pixels.flatMap((pixel) => {
+    if (
+      Array.isArray(pixel) &&
+      pixel.length >= 2 &&
+      typeof pixel[0] === "number" &&
+      typeof pixel[1] === "number"
+    ) {
+      return [[pixel[0], pixel[1]] as [number, number]];
+    }
+
+    if (
+      pixel &&
+      typeof pixel === "object" &&
+      typeof (pixel as DotplatePixelObject).x === "number" &&
+      typeof (pixel as DotplatePixelObject).y === "number"
+    ) {
+      return [[(pixel as DotplatePixelObject).x!, (pixel as DotplatePixelObject).y!] as [number, number]];
+    }
+
+    return [];
+  });
+}
+
+function normalizeDotplateAsset(raw: unknown): DotplateJsonAsset {
+  const data = raw as Record<string, unknown>;
+  const pixelWidth = Number(data.pixelWidth ?? data.width ?? 32);
+  const pixelHeight = Number(data.pixelHeight ?? data.height ?? 32);
+  const assetId = String(data.assetId ?? data.name ?? "imported_dotplate");
+  const palette = Array.isArray(data.palette)
+    ? (data.palette as DotplatePaletteEntry[])
+    : undefined;
+
+  if (Array.isArray(data.layers) && data.layers.length > 0) {
+    const layers = (data.layers as Array<Record<string, unknown>>)
+      .map((layer) => {
+        const color = normalizeColorValue(
+          (layer.color ?? layer.rgba ?? layer.fill) as DotplateColorInput,
+          Number(layer.opacity ?? 1)
+        );
+        const pixels = normalizePixels(layer.pixels);
+        const height = Number(layer.height ?? layer.z ?? 1);
+
+        if (!color || color.opacity <= 0 || pixels.length === 0) {
+          return null;
+        }
+
+        const normalizedLayer: DotplateLayer = {
+          color: color.hex,
+          opacity: color.opacity,
+          height,
+          pixels
+        };
+
+        return normalizedLayer;
+      })
+      .filter((layer): layer is DotplateLayer => Boolean(layer));
+
+    return {
+      format: "dotplatepro-json",
+      version: Number(data.version ?? 1),
+      assetId,
+      pixelWidth,
+      pixelHeight,
+      layers
+    };
+  }
+
+  const rawPixels = Array.isArray(data.pixels) ? (data.pixels as DotplatePixelObject[]) : [];
+  const grouped = new Map<string, DotplateLayer>();
+
+  for (const pixel of rawPixels) {
+    if (!pixel || pixel.visible === false || pixel.transparent === true) {
+      continue;
+    }
+
+    if (typeof pixel.x !== "number" || typeof pixel.y !== "number") {
+      continue;
+    }
+
+    const resolvedColor =
+      normalizeColorValue(
+        pixel.color ?? pixel.rgba ?? pixel.fill,
+        typeof pixel.alpha === "number" ? pixel.alpha : pixel.a ?? 1
+      ) ?? resolvePaletteColor(palette, pixel);
+
+    if (!resolvedColor || resolvedColor.opacity <= 0) {
+      continue;
+    }
+
+    const height = Number(pixel.height ?? pixel.z ?? 1);
+    const key = `${resolvedColor.hex}|${resolvedColor.opacity}|${height}`;
+    const existing = grouped.get(key);
+
+    if (existing) {
+      existing.pixels.push([pixel.x, pixel.y]);
+      continue;
+    }
+
+    grouped.set(key, {
+      color: resolvedColor.hex,
+      opacity: resolvedColor.opacity,
+      height,
+      pixels: [[pixel.x, pixel.y]]
+    });
+  }
+
+  return {
+    format: "dotplatepro-json",
+    version: Number(data.version ?? 1),
+    assetId,
+    pixelWidth,
+    pixelHeight,
+    layers: [...grouped.values()]
+  };
 }
 
 function snapObjectToPixelGrid(object: Object3D) {
@@ -153,13 +474,46 @@ function normalizeAssetInstance(
   return root;
 }
 
+export function applyMaterialPresetToObject(
+  root: Object3D,
+  preset: MaterialPreset = "default"
+) {
+  const surface = getMaterialPresetValues(preset);
+
+  root.traverse((child) => {
+    if (!(child instanceof Mesh)) {
+      return;
+    }
+
+    const materials = Array.isArray(child.material)
+      ? child.material
+      : [child.material];
+
+    const clonedMaterials = materials.map((material) => {
+      const clone = material.clone() as MeshStandardMaterial & {
+        envMapIntensity?: number;
+      };
+      clone.roughness = surface.roughness;
+      clone.metalness = surface.metalness;
+      clone.envMapIntensity = surface.envMapIntensity;
+      clone.needsUpdate = true;
+      return clone;
+    });
+
+    child.material = Array.isArray(child.material)
+      ? clonedMaterials
+      : clonedMaterials[0];
+  });
+}
+
 async function fetchAssetRoot(assetPath: string): Promise<Group> {
   const gltf = await loader.loadAsync(assetPath);
   return gltf.scene;
 }
 
-function getDotplateMaterial(colorValue: string): MeshStandardMaterial {
-  const cached = dotplateMaterialCache.get(colorValue);
+function getDotplateMaterial(colorValue: string, opacity = 1): MeshStandardMaterial {
+  const key = `${colorValue}|${opacity.toFixed(3)}`;
+  const cached = dotplateMaterialCache.get(key);
   if (cached) {
     return cached;
   }
@@ -167,9 +521,13 @@ function getDotplateMaterial(colorValue: string): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     color: new Color(colorValue),
     roughness: 0.92,
-    metalness: 0.02
+    metalness: 0.02,
+    transparent: opacity < 1,
+    opacity,
+    alphaTest: opacity < 1 ? 0.02 : 0,
+    depthWrite: opacity >= 1
   });
-  dotplateMaterialCache.set(colorValue, material);
+  dotplateMaterialCache.set(key, material);
   return material;
 }
 
@@ -179,7 +537,7 @@ function buildDotplateRuntimeAsset(dotplate: DotplateJsonAsset): Group {
 
   for (const layer of dotplate.layers) {
     const geometry = new BoxGeometry(1, 1, Math.max(1, layer.height));
-    const material = getDotplateMaterial(layer.color);
+    const material = getDotplateMaterial(layer.color, layer.opacity ?? 1);
 
     for (const [x, y] of layer.pixels) {
       const voxel = new Mesh(geometry, material);
@@ -203,7 +561,7 @@ async function fetchDotplateAsset(assetPath: string): Promise<Group> {
     throw new Error(`Failed to fetch dotplatepro asset: ${assetPath}`);
   }
 
-  const dotplate = (await response.json()) as DotplateJsonAsset;
+  const dotplate = normalizeDotplateAsset(await response.json());
   return buildDotplateRuntimeAsset(dotplate);
 }
 
