@@ -1,0 +1,20 @@
+{
+  "pulse_type": "alignment-pulse",
+  "triggered_at": "2026-06-04T08:46:55.514Z",
+  "question": "まだ解くべき問題は同じか",
+  "answer": "はい。まず起動しない問題を解消し、AOF evidence 付きで /editor の描画成立を確認する。",
+  "expectation_state": null,
+  "mismatch_state": null,
+  "scale_direction": null,
+  "open_task_ids": [
+    "TASK-001"
+  ],
+  "prioritized_task_ids": [
+    "TASK-001"
+  ],
+  "stale_task_ids": [],
+  "retire_candidate_task_ids": [],
+  "triage_note": "Boot stability is blocking all editor work.",
+  "source_session_id": null,
+  "source_decision_record_id": null
+}

@@ -4,8 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "node tools/dev-server.mjs",
+    "dev:vite": "vite --host 127.0.0.1 --port 4180 --strictPort",
+    "build": "tsc --noEmit --pretty false && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

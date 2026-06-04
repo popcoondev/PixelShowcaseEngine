@@ -1,0 +1,20 @@
+{
+  "task_id": "TASK-003",
+  "title": "Clarify vector pad controls and add hold repeat",
+  "description": "カメラ/素材の十字操作が何をする機能か分かりづらく、1回クリックだけでは操作量が足りないため、初心者にも読めるラベルと押しっぱなしリピートを追加した。",
+  "status": "done",
+  "origin": "human",
+  "orchestrator_session_id": null,
+  "assigned_session_ids": [],
+  "related_decision_record_id": null,
+  "operating_goal_ref": "editor-usability",
+  "created_at": "2026-06-04T14:30:00.000Z",
+  "updated_at": "2026-06-04T14:35:00.000Z",
+  "assigned_at": null,
+  "done_at": "2026-06-04T14:35:00.000Z",
+  "retired_at": null,
+  "last_triaged_at": "2026-06-04T14:35:00.000Z",
+  "stale_candidate_at": null,
+  "retire_candidate_at": null,
+  "triage_notes": "Evidence: vector pad buttons now display 上へ/左へ/右へ/下へ/手前/奥 instead of arrow-only labels; camera pads distinguish カメラを動かす and 見る先を動かす in source; pointer hold starts a repeated 1 unit nudge after 260ms and repeats every 84ms. npm run build passes. Cloudflare verification at https://honey-voice-interview-dev.trycloudflare.com/editor?v=vector-repeat-cloudflare shows bootReady=1, bootError=null, hasAppShell=true, hasDirectionalLabels=true."
+}

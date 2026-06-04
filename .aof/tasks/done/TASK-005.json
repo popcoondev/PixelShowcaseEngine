@@ -1,0 +1,20 @@
+{
+  "task_id": "TASK-005",
+  "title": "Make WASD move the visible POV and remove camera helper confusion",
+  "description": "WASDでshot camera targetだけが動き、実際に見ているPreview POVが変わらない問題を修正した。あわせてCameraHelperの斜め線と英語のCAMERA TARGET表示による混乱を減らした。",
+  "status": "done",
+  "origin": "human",
+  "orchestrator_session_id": null,
+  "assigned_session_ids": [],
+  "related_decision_record_id": null,
+  "operating_goal_ref": "editor-usability",
+  "created_at": "2026-06-04T15:05:00.000Z",
+  "updated_at": "2026-06-04T15:12:00.000Z",
+  "assigned_at": null,
+  "done_at": "2026-06-04T15:12:00.000Z",
+  "retired_at": null,
+  "last_triaged_at": "2026-06-04T15:12:00.000Z",
+  "stale_candidate_at": null,
+  "retire_candidate_at": null,
+  "triage_notes": "Evidence: W/A/S/D now increments syncCameraViewKey so StagePreview resets/syncs the actual visible camera only for POV keyboard moves. CameraHelper frustum lines were removed from editor overlays to avoid unclear line-center visuals. CAMERA TARGET overlay label was localized to 見る先. npm run build passes. Cloudflare verification at https://honey-voice-interview-dev.trycloudflare.com/editor?v=wasd-pov-sync shows bootReady=1, bootError=null, hasAppShell=true, hasWasdStatus=true, hasCameraTargetEnglish=false. Node version was not changed."
+}

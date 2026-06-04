@@ -66,25 +66,35 @@
     </aside>
     <script>
       (function () {
-        const bootError = document.getElementById("boot-error");
-        const bootPanel = document.getElementById("boot-panel");
-        const showError = (label, detail) => {
-          window.__bootLastError = { label, detail: String(detail ?? "") };
-          if (!bootError) return;
-          bootError.hidden = false;
-          bootError.textContent = label + "\n" + detail;
-        };
+      const bootError = document.getElementById("boot-error");
+      const bootPanel = document.getElementById("boot-panel");
+      const showError = (label, detail) => {
+        window.__bootLastError = { label, detail: String(detail ?? "") };
+        document.documentElement.dataset.bootErrorLabel = label;
+        document.documentElement.dataset.bootErrorDetail = String(detail ?? "");
+        if (!bootError) return;
+        bootError.hidden = false;
+        bootError.textContent = label + "\n" + detail;
+      };
         window.__showBootError = showError;
 
         const markBootReady = () => {
           if (!bootPanel) return;
           bootPanel.hidden = true;
           document.documentElement.dataset.bootReady = "1";
+          delete document.documentElement.dataset.bootErrorLabel;
+          delete document.documentElement.dataset.bootErrorDetail;
+          if (bootError) {
+            bootError.hidden = true;
+            bootError.textContent = "";
+          }
         };
         window.__markBootReady = markBootReady;
 
         const hasVisibleUi = () => {
           const root = document.getElementById("root");
+          const appShell = document.querySelector(".app-shell");
+          if (appShell) return true;
           if (!root) return false;
           return root.childElementCount > 0 || root.textContent.trim().length > 0;
         };
@@ -111,7 +121,7 @@
           if (document.documentElement.dataset.bootReady === "1") {
             return;
           }
-          if (!hasVisibleUi()) {
+          if (!hasVisibleUi() && !document.documentElement.dataset.bootErrorLabel) {
             showError("Boot timeout", "UI が描画されていません。script の起動失敗か asset 読み込み失敗の可能性があります。");
           }
         }, 5000);
@@ -120,12 +130,20 @@
       })();
     </script>
     <script type="module">
-      import("/viewer/main.tsx").catch((error) => {
-        window.__showBootError?.(
-          "Module import error",
-          error?.stack || error?.message || String(error)
-        );
-      });
+      document.documentElement.dataset.mainImport = "start";
+      import("/viewer/main.tsx?v=aof-ts-pre-20260604-3")
+        .then(() => {
+          document.documentElement.dataset.mainImport = "done";
+        })
+        .catch((error) => {
+          document.documentElement.dataset.mainImport = "error";
+          document.documentElement.dataset.mainImportError =
+            error?.stack || error?.message || String(error);
+          window.__showBootError?.(
+            "Module import error",
+            error?.stack || error?.message || String(error)
+          );
+        });
     </script>
   </body>
 </html>

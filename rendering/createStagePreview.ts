@@ -4,7 +4,6 @@ import {
   BasicShadowMap,
   Box3,
   BoxGeometry,
-  CameraHelper,
   Color,
   ColorRepresentation,
   DirectionalLight,
@@ -31,6 +30,9 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  type Intersection,
+  type Object3D,
+  type Object3DEventMap,
   type Texture
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -1140,17 +1142,6 @@ export function createStagePreview(
     material.opacity = 0.42;
     editorOverlayGroup.add(grid);
 
-    const shotCamera = new PerspectiveCamera(activeShot.camera.fov, 1, 0.1, 2000);
-    shotCamera.position.copy(snapVector(new Vector3(...activeShot.camera.position)));
-    shotCamera.lookAt(snapVector(new Vector3(...activeShot.camera.target)));
-    shotCamera.updateProjectionMatrix();
-    const cameraHelper = new CameraHelper(shotCamera);
-    cameraHelper.userData.rigTarget = "camera";
-    cameraHelper.traverse((child) => {
-      child.userData.rigTarget = "camera";
-    });
-    editorOverlayGroup.add(cameraHelper);
-
     cameraMarkerMesh = null;
 
     const lightMarker = new Mesh(
@@ -1336,24 +1327,69 @@ export function createStagePreview(
       syncCameraMouseBindings(true);
       return;
     }
-    if (
-      transformControlsHelper &&
-      raycaster.intersectObject(transformControlsHelper, true).length > 0
-    ) {
-      return;
-    }
     const intersections = raycaster.intersectObjects(
       [...interactiveRoots.values(), ...editorOverlayGroup.children],
       true
     );
     const root = pickPlacementRoot(intersections);
     if (root?.userData.placementId) {
-      selectPlacement(root.userData.placementId as string);
+      pressedPlacementId = root.userData.placementId as string;
+      pressClientX = event.clientX;
+      pressClientY = event.clientY;
+      const draggedObject = currentResolvedObjects.find(
+        ({ placement }) => placement.id === pressedPlacementId
+      );
+      dragStartPosition = draggedObject
+        ? ([...draggedObject.placement.position] as [number, number, number])
+        : null;
+      dragStartClientY = event.clientY;
+      if (controls) {
+        controls.enabled = false;
+      }
+      selectPlacement(pressedPlacementId);
+      renderer.domElement.setPointerCapture(event.pointerId);
       return;
     }
+    if (
+      !currentInteractions.selectedRigTarget &&
+      currentInteractions.editorMode &&
+      currentInteractions.selectedPlacementId &&
+      currentInteractions.onDragPlacement
+    ) {
+      pressedPlacementId = currentInteractions.selectedPlacementId;
+      pressClientX = event.clientX;
+      pressClientY = event.clientY;
+      const draggedObject = currentResolvedObjects.find(
+        ({ placement }) => placement.id === pressedPlacementId
+      );
+      dragStartPosition = draggedObject
+        ? ([...draggedObject.placement.position] as [number, number, number])
+        : null;
+      dragStartClientY = event.clientY;
+      if (controls) {
+        controls.enabled = false;
+      }
+      renderer.domElement.setPointerCapture(event.pointerId);
+      return;
+    }
+
     const rigTarget = pickRigTarget(intersections);
     if (rigTarget) {
+      pressedRigTarget = rigTarget;
+      pressClientX = event.clientX;
+      pressClientY = event.clientY;
+      dragStartPosition =
+        rigTarget === "camera"
+          ? ([...currentShot.camera.position] as [number, number, number])
+          : rigTarget === "light"
+            ? ([...currentShot.lighting.directional.position] as [number, number, number])
+            : ([...currentShot.camera.target] as [number, number, number]);
+      dragStartClientY = event.clientY;
+      if (controls) {
+        controls.enabled = false;
+      }
       currentInteractions.onSelectRigTarget?.(rigTarget);
+      renderer.domElement.setPointerCapture(event.pointerId);
       return;
     }
   };
@@ -1361,6 +1397,108 @@ export function createStagePreview(
   const onPointerMove = (event: PointerEvent) => {
     if (gizmoDragging) {
       return;
+    }
+
+    if (
+      (!pressedPlacementId && !draggingPlacementId && !pressedRigTarget && !draggingRigTarget) ||
+      (!currentInteractions.onDragPlacement && !currentInteractions.onDragRigTarget)
+    ) {
+      return;
+    }
+
+    if (!draggingPlacementId && pressedPlacementId) {
+      const distance = Math.hypot(event.clientX - pressClientX, event.clientY - pressClientY);
+      if (distance < dragThreshold) {
+        return;
+      }
+
+      draggingPlacementId = pressedPlacementId;
+      currentInteractions.onBeginDragPlacement?.(draggingPlacementId);
+    }
+
+    if (!draggingRigTarget && pressedRigTarget) {
+      const distance = Math.hypot(event.clientX - pressClientX, event.clientY - pressClientY);
+      if (distance < dragThreshold) {
+        return;
+      }
+
+      draggingRigTarget = pressedRigTarget;
+    }
+
+    updatePointer(event);
+    if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) {
+      return;
+    }
+
+    if (draggingPlacementId && currentInteractions.onDragPlacement) {
+      const draggedObject = currentResolvedObjects.find(
+        ({ placement }) => placement.id === draggingPlacementId
+      );
+      if (!draggedObject) {
+        return;
+      }
+
+      const startPosition = dragStartPosition ?? draggedObject.placement.position;
+      const freePosition: [number, number, number] = [
+        dragPoint.x,
+        draggedObject.placement.position[1],
+        dragPoint.z
+      ];
+      const dragAxis = currentInteractions.dragAxis ?? "free";
+      let nextPosition = clampPlacementPosition(
+        currentSceneDefinition,
+        draggedObject,
+        freePosition
+      );
+
+      if (dragAxis === "x") {
+        nextPosition = clampPlacementPosition(currentSceneDefinition, draggedObject, [
+          dragPoint.x,
+          startPosition[1],
+          startPosition[2]
+        ]);
+      } else if (dragAxis === "z") {
+        nextPosition = clampPlacementPosition(currentSceneDefinition, draggedObject, [
+          startPosition[0],
+          startPosition[1],
+          dragPoint.z
+        ]);
+      } else if (dragAxis === "y") {
+        const deltaY = snapScalar((dragStartClientY - event.clientY) / 6);
+        nextPosition = clampPlacementPosition(currentSceneDefinition, draggedObject, [
+          startPosition[0],
+          Math.max(0, snapScalar(startPosition[1] + deltaY)),
+          startPosition[2]
+        ]);
+      }
+
+      currentInteractions.onDragPlacement(draggingPlacementId, nextPosition);
+      return;
+    }
+
+    if (draggingRigTarget && currentInteractions.onDragRigTarget && dragStartPosition) {
+      const dragAxis = currentInteractions.dragAxis ?? "free";
+      const freePosition: [number, number, number] = [
+        snapScalar(dragPoint.x),
+        dragStartPosition[1],
+        snapScalar(dragPoint.z)
+      ];
+      let nextPosition = freePosition;
+
+      if (dragAxis === "x") {
+        nextPosition = [snapScalar(dragPoint.x), dragStartPosition[1], dragStartPosition[2]];
+      } else if (dragAxis === "z") {
+        nextPosition = [dragStartPosition[0], dragStartPosition[1], snapScalar(dragPoint.z)];
+      } else if (dragAxis === "y") {
+        const deltaY = snapScalar((dragStartClientY - event.clientY) / 6);
+        nextPosition = [
+          dragStartPosition[0],
+          Math.max(0, snapScalar(dragStartPosition[1] + deltaY)),
+          dragStartPosition[2]
+        ];
+      }
+
+      currentInteractions.onDragRigTarget(draggingRigTarget, nextPosition);
     }
   };
 
@@ -1458,4 +1596,21 @@ export function createStagePreview(
       }
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
-      renderer.domElem
+      renderer.domElement.removeEventListener("pointerup", stopDragging);
+      renderer.domElement.removeEventListener("pointerleave", stopDragging);
+      renderer.domElement.removeEventListener("pointercancel", stopDragging);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onWindowBlur);
+      composer.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentElement === container) {
+        container.removeChild(renderer.domElement);
+      }
+    },
+    resize,
+    update: updatePreview
+  };
+}
+
+export default createStagePreview;

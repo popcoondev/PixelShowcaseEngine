@@ -1,0 +1,9 @@
+{
+  "goal_type": "operating-goal",
+  "content": "起動しない問題を最優先で解消し、/editor が安定して描画される状態を AOF evidence 付きで維持する。",
+  "updated_at": "2026-06-04T08:46:55.512Z",
+  "agreed_with_human": true,
+  "source_session_id": null,
+  "source_decision_record_id": null,
+  "declared_complete_at": null
+}

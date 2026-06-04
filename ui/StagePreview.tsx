@@ -30,6 +30,7 @@ interface StagePreviewProps {
   transformMode?: "move" | "rotate";
   rotateAxis?: "x" | "y" | "z";
   previewExposure?: number;
+  syncCameraViewKey?: number;
   editorMode?: boolean;
   onCameraInfoChange?: (info: {
     azimuthDeg: number;
@@ -66,6 +67,7 @@ export function StagePreview({
   transformMode = "move",
   rotateAxis = "y",
   previewExposure = 1.35,
+  syncCameraViewKey = 0,
   editorMode = false,
   onCameraInfoChange,
   onCameraTransformChange
@@ -80,6 +82,8 @@ export function StagePreview({
         : null;
   const previewRef = useRef<ReturnType<NonNullable<typeof createPreview>> | null>(null);
   const previousShotIdRef = useRef(activeShotId);
+  const previousSyncCameraViewKeyRef = useRef(syncCameraViewKey);
+  const lastSizeRef = useRef({ width: 0, height: 0 });
   const [previewError, setPreviewError] = useState("");
 
   useEffect(() => {
@@ -128,11 +132,27 @@ export function StagePreview({
         return;
       }
 
-      preview.resize(entry.contentRect.width, entry.contentRect.height);
+      const width = Math.round(entry.contentRect.width);
+      const height = Math.round(entry.contentRect.height);
+      if (
+        width <= 0 ||
+        height <= 0 ||
+        (lastSizeRef.current.width === width && lastSizeRef.current.height === height)
+      ) {
+        return;
+      }
+
+      lastSizeRef.current = { width, height };
+      window.requestAnimationFrame(() => {
+        preview.resize(width, height);
+      });
     });
 
     resizeObserver.observe(mountNode);
-    preview.resize(mountNode.clientWidth, mountNode.clientHeight);
+    const initialWidth = Math.round(mountNode.clientWidth);
+    const initialHeight = Math.round(mountNode.clientHeight);
+    lastSizeRef.current = { width: initialWidth, height: initialHeight };
+    preview.resize(initialWidth, initialHeight);
 
     return () => {
       resizeObserver.disconnect();
@@ -147,6 +167,8 @@ export function StagePreview({
     }
 
     try {
+      const shouldSyncCameraView =
+        previousSyncCameraViewKeyRef.current !== syncCameraViewKey;
       previewRef.current.update(scene, shot, resolvedObjects, {
         selectedPlacementId,
         onSelectPlacement,
@@ -164,9 +186,12 @@ export function StagePreview({
         onCameraTransformChange
       }, {
         resetCamera:
-          !editorMode || previousShotIdRef.current !== activeShotId
+          !editorMode ||
+          previousShotIdRef.current !== activeShotId ||
+          shouldSyncCameraView
       });
       previousShotIdRef.current = activeShotId;
+      previousSyncCameraViewKeyRef.current = syncCameraViewKey;
       setPreviewError("");
     } catch (error) {
       const message =
@@ -186,6 +211,7 @@ export function StagePreview({
     onSelectPlacement,
     onSelectRigTarget,
     previewExposure,
+    syncCameraViewKey,
     resolvedObjects,
     scene,
     selectedPlacementId,
@@ -213,7 +239,7 @@ export function StagePreview({
       <div ref={mountRef} className="stage-canvas">
         {editorMode && !compact && (selectedRigTarget === "camera" || selectedRigTarget === "camera-target") && onNudgeCameraTarget ? (
           <div className="camera-target-overlay">
-            <span className="panel-label">camera target</span>
+            <span className="panel-label">見る先</span>
             <div className="camera-target-pad">
               <button type="button" className="camera-target-pad-button" onClick={() => onNudgeCameraTarget(1, 2)}>
                 ↑

@@ -1,0 +1,13 @@
+{
+  "timing_type": "cadence-timing",
+  "recorded_at": "2026-06-04T08:46:55.524Z",
+  "timing_state": "due-now",
+  "reason": "No active framework-self-audit artifact is present.",
+  "stale_after_hours": 24,
+  "last_alignment_pulse_at": "2026-06-04T08:46:55.514Z",
+  "last_framework_self_audit_at": null,
+  "last_cadence_tick_at": null,
+  "latest_open_task_triaged_at": "2026-06-04T08:46:55.514Z",
+  "source_session_id": null,
+  "source_decision_record_id": null
+}

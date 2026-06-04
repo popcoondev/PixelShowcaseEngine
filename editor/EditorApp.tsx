@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent
+} from "react";
 import { StagePreview } from "../ui/StagePreview";
 import * as sampleSceneModule from "../runtime/scene/loadSampleScene";
 import {
@@ -30,25 +34,17 @@ const loadSampleSceneForPath =
   "loadSampleSceneForPath" in sampleSceneModule &&
   typeof sampleSceneModule.loadSampleSceneForPath === "function"
     ? sampleSceneModule.loadSampleSceneForPath
-    : "default" in sampleSceneModule &&
-        sampleSceneModule.default &&
-        typeof sampleSceneModule.default.loadSampleSceneForPath === "function"
-      ? sampleSceneModule.default.loadSampleSceneForPath
-      : (() => {
-          throw new Error("loadSampleSceneForPath export が見つかりません");
-        });
+    : (() => {
+        throw new Error("loadSampleSceneForPath export が見つかりません");
+      });
 
 const loadAssetLibrary =
   "loadAssetLibrary" in sampleSceneModule &&
   typeof sampleSceneModule.loadAssetLibrary === "function"
     ? sampleSceneModule.loadAssetLibrary
-    : "default" in sampleSceneModule &&
-        sampleSceneModule.default &&
-        typeof sampleSceneModule.default.loadAssetLibrary === "function"
-      ? sampleSceneModule.default.loadAssetLibrary
-      : (() => {
-          throw new Error("loadAssetLibrary export が見つかりません");
-        });
+    : (() => {
+        throw new Error("loadAssetLibrary export が見つかりません");
+      });
 
 const EDITOR_DRAFT_KEY = "pixel-showcase-engine/editor-draft";
 const MOBILE_EDITOR_MEDIA_QUERY =
@@ -316,6 +312,9 @@ export function EditorApp() {
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
   const [draftSavedAt, setDraftSavedAt] = useState("");
   const [draftAvailable, setDraftAvailable] = useState(false);
+  const [syncCameraViewKey, setSyncCameraViewKey] = useState(0);
+  const nudgeRepeatDelayRef = useRef<number | null>(null);
+  const nudgeRepeatIntervalRef = useRef<number | null>(null);
   const canUndo = historyPast.length > 0;
   const canRedo = historyFuture.length > 0;
   const editableScene = useMemo(
@@ -521,6 +520,69 @@ export function EditorApp() {
       };
     });
     setStatusMessage(`${targetLabel} の ${axisLabel} を ${delta > 0 ? "+" : ""}${delta} 調整`);
+  };
+
+  const nudgeCameraPov = (direction: "forward" | "back" | "left" | "right") => {
+    adjustActiveShot((shot) => {
+      const position = shot.camera.position;
+      const target = shot.camera.target;
+      const forwardX = target[0] - position[0];
+      const forwardZ = target[2] - position[2];
+      const forwardLength = Math.hypot(forwardX, forwardZ) || 1;
+      const normalizedForward = [
+        forwardX / forwardLength,
+        forwardZ / forwardLength
+      ];
+      const normalizedRight = [
+        normalizedForward[1],
+        -normalizedForward[0]
+      ];
+      const move =
+        direction === "forward"
+          ? normalizedForward
+          : direction === "back"
+            ? [-normalizedForward[0], -normalizedForward[1]]
+            : direction === "right"
+              ? normalizedRight
+              : [-normalizedRight[0], -normalizedRight[1]];
+      const deltaX = Math.round(move[0]);
+      const deltaZ = Math.round(move[1]);
+      const safeDeltaX = deltaX === 0 && Math.abs(move[0]) > Math.abs(move[1])
+        ? Math.sign(move[0])
+        : deltaX;
+      const safeDeltaZ = deltaZ === 0 && Math.abs(move[1]) >= Math.abs(move[0])
+        ? Math.sign(move[1])
+        : deltaZ;
+
+      return {
+        ...shot,
+        camera: {
+          ...shot.camera,
+          position: [
+            roundShotValue(position[0] + safeDeltaX),
+            position[1],
+            roundShotValue(position[2] + safeDeltaZ)
+          ],
+          target: [
+            roundShotValue(target[0] + safeDeltaX),
+            target[1],
+            roundShotValue(target[2] + safeDeltaZ)
+          ]
+        }
+      };
+    });
+    setSelectedRigTarget("camera");
+    setActiveInspector("camera");
+    setSyncCameraViewKey((current) => current + 1);
+    setStatusMessage(
+      direction === "forward"
+        ? "W: カメラマンが前へ1px移動"
+        : direction === "back"
+          ? "S: カメラマンが後ろへ1px移動"
+          : direction === "left"
+            ? "A: カメラマンが左へ1px移動"
+            : "D: カメラマンが右へ1px移動"
+    );
   };
 
   const adjustShotAmbient = (delta: number) => {
@@ -974,8 +1036,13 @@ export function EditorApp() {
     placementId: string,
     position: [number, number, number]
   ) => {
+    const snappedPosition: [number, number, number] = [
+      Math.round(position[0]),
+      Math.round(position[1]),
+      Math.round(position[2])
+    ];
     setPlacements((currentPlacements) =>
-      setPlacementPosition(currentPlacements, placementId, position)
+      setPlacementPosition(currentPlacements, placementId, snappedPosition)
     );
     setSelectedPlacementId(placementId);
     setStatusMessage(`${placementId} をドラッグ移動`);
@@ -1436,36 +1503,73 @@ export function EditorApp() {
     setStatusMessage("保存済みの下書きを削除しました");
   };
 
+  const stopNudgeRepeat = useCallback(() => {
+    if (nudgeRepeatDelayRef.current !== null) {
+      window.clearTimeout(nudgeRepeatDelayRef.current);
+      nudgeRepeatDelayRef.current = null;
+    }
+    if (nudgeRepeatIntervalRef.current !== null) {
+      window.clearInterval(nudgeRepeatIntervalRef.current);
+      nudgeRepeatIntervalRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => stopNudgeRepeat, [stopNudgeRepeat]);
+
+  const createNudgeRepeatHandlers = (
+    nudge: () => void
+  ) => ({
+    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      stopNudgeRepeat();
+      nudge();
+      nudgeRepeatDelayRef.current = window.setTimeout(() => {
+        nudgeRepeatIntervalRef.current = window.setInterval(nudge, 84);
+      }, 260);
+    },
+    onPointerUp: stopNudgeRepeat,
+    onPointerCancel: stopNudgeRepeat,
+    onLostPointerCapture: stopNudgeRepeat,
+    onClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
+      if (event.detail === 0) {
+        nudge();
+      }
+    }
+  });
+
   const renderVectorPad = (
     label: string,
     onNudge: (axis: 0 | 1 | 2, delta: number) => void,
-    step = 1
+    step = 1,
+    hint?: string
   ) => (
     <div className="vector-pad-card">
       <div className="vector-pad-header">
-        <span className="panel-label">{label}</span>
+        <span>{label}</span>
+        {hint ? <small>{hint}</small> : null}
       </div>
       <div className="vector-pad">
         <button
           type="button"
           className="vector-pad-button"
-          onClick={() => onNudge(1, step)}
+          {...createNudgeRepeatHandlers(() => onNudge(1, step))}
           aria-label={`${label} 上へ`}
         >
-          ↑
+          上へ
         </button>
         <button
           type="button"
           className="vector-pad-button"
-          onClick={() => onNudge(0, -step)}
+          {...createNudgeRepeatHandlers(() => onNudge(0, -step))}
           aria-label={`${label} 左へ`}
         >
-          ←
+          左へ
         </button>
         <button
           type="button"
           className="vector-pad-button vector-pad-button-center"
-          onClick={() => onNudge(2, -step)}
+          {...createNudgeRepeatHandlers(() => onNudge(2, -step))}
           aria-label={`${label} 手前へ`}
         >
           手前
@@ -1473,23 +1577,23 @@ export function EditorApp() {
         <button
           type="button"
           className="vector-pad-button"
-          onClick={() => onNudge(0, step)}
+          {...createNudgeRepeatHandlers(() => onNudge(0, step))}
           aria-label={`${label} 右へ`}
         >
-          →
+          右へ
         </button>
         <button
           type="button"
           className="vector-pad-button"
-          onClick={() => onNudge(1, -step)}
+          {...createNudgeRepeatHandlers(() => onNudge(1, -step))}
           aria-label={`${label} 下へ`}
         >
-          ↓
+          下へ
         </button>
         <button
           type="button"
           className="vector-pad-button vector-pad-button-depth"
-          onClick={() => onNudge(2, step)}
+          {...createNudgeRepeatHandlers(() => onNudge(2, step))}
           aria-label={`${label} 奥へ`}
         >
           奥
@@ -1668,6 +1772,23 @@ export function EditorApp() {
         removeSelectedPlacement();
         setStatusMessage("選択中の素材を削除しました");
         return;
+      }
+
+      if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === "w" || key === "a" || key === "s" || key === "d") {
+          event.preventDefault();
+          nudgeCameraPov(
+            key === "w"
+              ? "forward"
+              : key === "s"
+                ? "back"
+                : key === "a"
+                  ? "left"
+                  : "right"
+          );
+          return;
+        }
       }
 
       if (event.key === "ArrowLeft") {
@@ -1971,6 +2092,7 @@ export function EditorApp() {
                 transformMode={transformMode}
                 rotateAxis={rotateAxis}
                 previewExposure={previewExposure}
+                syncCameraViewKey={syncCameraViewKey}
                 editorMode
                 onCameraInfoChange={handleCameraInfoChange}
                 onCameraTransformChange={handleCameraTransformChange}
@@ -1992,13 +2114,34 @@ export function EditorApp() {
               </button>
             </div>
             <div className={isMobileEditor ? "mobile-inspector-tabs" : "inspector-tabs"}>
-              <button type="button" className={activeInspector === "object" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("object")}>
+              <button
+                type="button"
+                className={activeInspector === "object" ? "menu-item toolbar-chip-active" : "menu-item"}
+                onClick={() => {
+                  setSelectedRigTarget(null);
+                  setActiveInspector("object");
+                }}
+              >
                 素材
               </button>
-              <button type="button" className={activeInspector === "camera" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("camera")}>
+              <button
+                type="button"
+                className={activeInspector === "camera" ? "menu-item toolbar-chip-active" : "menu-item"}
+                onClick={() => {
+                  setSelectedRigTarget("camera");
+                  setActiveInspector("camera");
+                }}
+              >
                 カメラ
               </button>
-              <button type="button" className={activeInspector === "light" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("light")}>
+              <button
+                type="button"
+                className={activeInspector === "light" ? "menu-item toolbar-chip-active" : "menu-item"}
+                onClick={() => {
+                  setSelectedRigTarget("light");
+                  setActiveInspector("light");
+                }}
+              >
                 光
               </button>
               <button type="button" className={activeInspector === "look" ? "menu-item toolbar-chip-active" : "menu-item"} onClick={() => setActiveInspector("look")}>
@@ -2114,17 +2257,24 @@ export function EditorApp() {
                   <strong>位置と向き</strong>
                 </div>
                 <div className="panel-details-body">
+                  <p className="panel-copy panel-copy-tight">
+                    W/A/S/D でカメラマンを1pxずつ移動。押しっぱなしで連続移動します。
+                  </p>
                   <div className="quick-action-row">
                     <button type="button" className="toolbar-chip toolbar-chip-button" onClick={resetCameraAdjustments}>
                       リセット
                     </button>
                   </div>
                   <div className="vector-pad-stack">
-                    {renderVectorPad("位置", (axis, delta) =>
-                      nudgeShotVector("position", axis, delta)
+                    {renderVectorPad("カメラを動かす", (axis, delta) =>
+                      nudgeShotVector("position", axis, delta),
+                      1,
+                      "撮る場所を1pxずつ移動"
                     )}
-                    {renderVectorPad("向き", (axis, delta) =>
-                      nudgeShotVector("target", axis, delta)
+                    {renderVectorPad("見る先を動かす", (axis, delta) =>
+                      nudgeShotVector("target", axis, delta),
+                      1,
+                      "画面中心を1pxずつ調整"
                     )}
                   </div>
                   <div className="slider-stack">
@@ -2603,4 +2753,56 @@ export function EditorApp() {
                             </div>
                           </div>
                         </div>
-                
+                      </details>
+                      ) : null}
+                    </section>
+                  </>
+                ) : (
+                  <p className="panel-copy">
+                    preview 上の素材をクリックすると、この場所に調整だけ表示します。
+                  </p>
+                )}
+                </div>
+              </section>
+            ) : null}
+
+            {activeInspector === "export" ? (
+              <section className="panel-details panel-details-static">
+                <div className="panel-details-summary">
+                  <span className="panel-label">出力</span>
+                  <strong>JSON / URL</strong>
+                </div>
+                <div className="panel-details-body">
+                  <div className="quick-action-row">
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={copySceneJson}>
+                      JSON をコピー
+                    </button>
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={downloadSceneJson}>
+                      JSON を保存
+                    </button>
+                    <button type="button" className="toolbar-chip toolbar-chip-button" onClick={copyShareUrl}>
+                      Viewer URL
+                    </button>
+                  </div>
+                  <p className="panel-copy panel-copy-tight">{viewerShareUrl}</p>
+                  {showInspectorDetails ? (
+                    <pre className="export-preview">{exportedSceneJson}</pre>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+          </aside>
+        ) : null}
+      </section>
+
+      <section className="editor-status-bar">
+        <span>状態: {statusMessage}</span>
+        <span>選択中: {selectedRigTarget ?? (selectedPlacementId || "none")}</span>
+        <span>履歴: {historyPast.length} / redo {historyFuture.length}</span>
+        <span>Grid: 1 unit snap</span>
+        <span>WASD: カメラマン移動</span>
+        <span>Route: {window.location.pathname}</span>
+      </section>
+    </main>
+  );
+}

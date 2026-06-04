@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import React from "react";
 import { App } from "./App";
 import { EditorApp } from "../editor/EditorApp";
 
 export function RouteApp() {
-  useEffect(() => {
+  React.useEffect(() => {
     const windowWithBootReady = window as Window & {
       __markBootReady?: () => void;
     };
@@ -12,8 +12,10 @@ export function RouteApp() {
   }, []);
 
   if (window.location.pathname.startsWith("/editor")) {
-    return <EditorApp />;
+    return React.createElement(EditorApp);
   }
 
-  return <App />;
+  return React.createElement(App);
 }
+
+export default RouteApp;

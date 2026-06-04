@@ -1,0 +1,22 @@
+{
+  "guidance_type": "cadence-trigger-guidance",
+  "recorded_at": "2026-06-04T08:46:55.523Z",
+  "open_task_count": 1,
+  "retire_review_candidate_ids": [],
+  "trigger_state": "follow-through-recommended",
+  "batching_mode": "single-action",
+  "policy_reason": "One cadence action is sufficient to restore follow-through.",
+  "recommended_actions": [
+    "run self-audit-record"
+  ],
+  "suggested_commands": [
+    {
+      "action": "run self-audit-record",
+      "command": "node ./src/cli.js self-audit-record --project . --audit-id FSA-XXX --scope \"cadence review\" --summary \"current cadence state\" --detected-gap \"remaining gap\" --next-action \"next operating move\"",
+      "reason": "No active framework-self-audit artifact is present."
+    }
+  ],
+  "summary": "Cadence guidance recommends: run self-audit-record.",
+  "source_session_id": null,
+  "source_decision_record_id": null
+}

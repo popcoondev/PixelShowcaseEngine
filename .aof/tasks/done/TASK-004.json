@@ -1,0 +1,20 @@
+{
+  "task_id": "TASK-004",
+  "title": "Add WASD camera operator movement",
+  "description": "FPSのようにW/A/S/DでカメラマンPOVを移動できるようにし、撮影スタジオとしての構図調整をキーボードで素早く行えるようにした。",
+  "status": "done",
+  "origin": "human",
+  "orchestrator_session_id": null,
+  "assigned_session_ids": [],
+  "related_decision_record_id": null,
+  "operating_goal_ref": "editor-usability",
+  "created_at": "2026-06-04T14:45:00.000Z",
+  "updated_at": "2026-06-04T14:55:00.000Z",
+  "assigned_at": null,
+  "done_at": "2026-06-04T14:55:00.000Z",
+  "retired_at": null,
+  "last_triaged_at": "2026-06-04T14:55:00.000Z",
+  "stale_candidate_at": null,
+  "retire_candidate_at": null,
+  "triage_notes": "Evidence: W/A/S/D keydown now nudges the shot camera POV by moving camera.position and camera.target together on the XZ plane, preserving composition-editing behavior rather than adding viewer free-roam gameplay. Status bar shows WASD: カメラマン移動. npm run build passes. Cloudflare verification at https://honey-voice-interview-dev.trycloudflare.com/editor?v=wasd-camera-cloudflare shows bootReady=1, bootError=null, hasAppShell=true, hasWasdStatus=true. Node version was not changed."
+}

@@ -1,0 +1,10 @@
+actor_id: architecture-guardian
+display_name: Architecture Guardian
+kind: ai
+roles:
+  - Guardian
+capabilities:
+  - architecture-review
+  - non-goal-protection
+  - regression-risk-review
+policy_profile: pixel-showcase-mvp1-policy

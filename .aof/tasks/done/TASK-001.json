@@ -1,0 +1,20 @@
+{
+  "task_id": "TASK-001",
+  "title": "Stabilize editor boot with AOF runtime evidence",
+  "description": "起動しない問題を最優先で解消する。npm run dev で 4180 を安定起動し、/editor が bootReady=1 かつ module import error なしで表示されることを Browser evidence として残す。",
+  "status": "done",
+  "origin": "human",
+  "orchestrator_session_id": null,
+  "assigned_session_ids": [],
+  "related_decision_record_id": null,
+  "operating_goal_ref": "boot-stability",
+  "created_at": "2026-06-04T08:46:09.663Z",
+  "updated_at": "2026-06-04T10:20:00.654Z",
+  "assigned_at": null,
+  "done_at": "2026-06-04T10:20:00.654Z",
+  "retired_at": null,
+  "last_triaged_at": "2026-06-04T08:46:55.514Z",
+  "stale_candidate_at": null,
+  "retire_candidate_at": null,
+  "triage_notes": "Boot fixed. Root causes: broken com.apple.decmpfs/timeout files in node_modules (picomatch, vite client.mjs), missing Vite optimized deps after cache reset, and Vite 8/OXC React CJS interop in browser. Fix: repair same-version vite package, add AOF dev runtime TSX pre-transform and optimizeDeps include, keep boot error diagnostics. Evidence: http://127.0.0.1:4180/editor?v=final-boot-check-178057 returned bootReady=1, mainImport=done, hasAppShell=true, no console errors; npx tsc --noEmit --pretty false passed."
+}

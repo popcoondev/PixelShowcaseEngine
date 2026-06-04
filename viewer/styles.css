@@ -556,33 +556,46 @@ body {
 
 .vector-pad-stack {
   display: grid;
-  gap: 12px;
-  margin-top: 12px;
+  gap: 10px;
+  margin-top: 10px;
 }
 
 .vector-pad-card {
   border: 1px solid rgba(241, 185, 107, 0.12);
-  padding: 10px;
+  padding: 9px;
   background: rgba(24, 20, 17, 0.72);
 }
 
 .vector-pad-header {
+  display: grid;
+  gap: 2px;
   margin-bottom: 8px;
+  color: #f8f1dd;
+  font-weight: 800;
+}
+
+.vector-pad-header small {
+  color: #a99a82;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .vector-pad {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
   align-items: center;
 }
 
 .vector-pad-button {
-  min-height: 42px;
+  min-height: 38px;
   border: 1px solid rgba(241, 185, 107, 0.18);
   background: rgba(27, 22, 18, 0.82);
   color: #f8f1dd;
   font: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
   cursor: pointer;
 }
 
@@ -601,7 +614,6 @@ body {
 
 .vector-pad-button-center {
   grid-column: 2;
-  font-size: 0.82rem;
 }
 
 .vector-pad-button:nth-child(4) {
@@ -614,7 +626,6 @@ body {
 
 .vector-pad-button-depth {
   grid-column: 3;
-  font-size: 0.82rem;
 }
 
 .panel-copy {

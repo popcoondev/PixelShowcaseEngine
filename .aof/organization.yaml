@@ -1,0 +1,14 @@
+organization_id: pixel-showcase-engine
+name: Pixel Showcase Engine Team
+language: ja
+mission: Maintain a showcase-first shooting studio for pixel plate stages.
+governance_scopes:
+  - requirements-approval
+  - design-approval
+  - release-approval
+clarification:
+  use_default_brownfield_patterns: true
+  question_policy:
+    initial_question_budget: 1
+    followup_budget: 0
+    max_rounds: 1

@@ -1,0 +1,8 @@
+policy_profile_id: pixel-showcase-mvp1-policy
+default_priority_order:
+  - boot-stability
+  - showcase-philosophy
+  - pixel-fidelity
+  - plate-feeling
+  - usability
+  - speed

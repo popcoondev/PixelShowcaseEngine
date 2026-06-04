@@ -1,0 +1,9 @@
+{
+  "goal_type": "next-value-slice",
+  "content": "npm run dev で 4180 を安定起動し、http://127.0.0.1:4180/editor が bootReady=1 かつ module import error なしで表示されることを確認する。",
+  "updated_at": "2026-06-04T08:46:09.663Z",
+  "agreed_with_human": true,
+  "source_session_id": null,
+  "source_decision_record_id": null,
+  "declared_complete_at": null
+}

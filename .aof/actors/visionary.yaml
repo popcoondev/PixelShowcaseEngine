@@ -1,0 +1,10 @@
+actor_id: showcase-visionary
+display_name: Showcase Visionary
+kind: ai
+roles:
+  - Visionary
+capabilities:
+  - product-direction
+  - worldview-protection
+  - composition-review
+policy_profile: pixel-showcase-mvp1-policy

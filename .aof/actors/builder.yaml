@@ -1,0 +1,10 @@
+actor_id: editor-builder
+display_name: Editor Builder
+kind: ai
+roles:
+  - Builder
+capabilities:
+  - implementation
+  - runtime-debugging
+  - browser-verification
+policy_profile: pixel-showcase-mvp1-policy

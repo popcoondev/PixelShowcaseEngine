@@ -1,0 +1,16 @@
+{
+  "window_type": "recent-confirmation-window",
+  "updated_at": "2026-06-04T08:46:55.521Z",
+  "entries": [
+    {
+      "question": "まだ解くべき問題は同じか",
+      "answer": "はい。まず起動しない問題を解消し、AOF evidence 付きで /editor の描画成立を確認する。",
+      "recorded_at": "2026-06-04T08:46:55.521Z",
+      "expectation_state": null,
+      "mismatch_state": null,
+      "scale_direction": null,
+      "source_session_id": null,
+      "source_decision_record_id": null
+    }
+  ]
+}
