@@ -1,0 +1,20 @@
+{
+  "task_id": "TASK-006",
+  "title": "Introduce POV and OBJECT editor modes",
+  "description": "EditorのデフォルトをFPS風のPOV操作にし、SpaceでPOV/OBJECTを切り替える。POVではWASD移動とマウス移動によるカメラワークを実POVへ反映する。OBJECTでは同じ移動・カメラワークを保ちながら、画面中心から対象選択・操作する基礎を作る。",
+  "status": "done",
+  "origin": "human",
+  "orchestrator_session_id": null,
+  "assigned_session_ids": [],
+  "related_decision_record_id": null,
+  "operating_goal_ref": "editor-usability",
+  "created_at": "2026-06-04T15:25:00.000Z",
+  "updated_at": "2026-06-04T15:45:00.000Z",
+  "assigned_at": null,
+  "done_at": "2026-06-04T15:45:00.000Z",
+  "retired_at": null,
+  "last_triaged_at": "2026-06-04T15:45:00.000Z",
+  "stale_candidate_at": null,
+  "retire_candidate_at": null,
+  "triage_notes": "Checkpoint before this task: commit 5650cbc on codex/editor-scratch-rebuild pushed to origin. Evidence: default mode is POV; status bar shows Mode: POV, Space: POV/OBJECT, WASD: カメラマン移動; StagePreview receives editorControlMode and renders a center reticle; pointer movement over the canvas rotates the visible POV camera and emits camera transform; POV mode no longer selects objects on pointerdown; OBJECT mode uses the center reticle ray for object selection/drag entry. npm run build passes. Cloudflare verification at https://honey-voice-interview-dev.trycloudflare.com/editor?v=pov-object-center-select shows bootReady=1, bootError=null, hasAppShell=true, hasPovMode=true, hasSpaceHint=true, hasReticle=true. Node version was not changed."
+}

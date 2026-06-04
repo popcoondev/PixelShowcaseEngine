@@ -307,6 +307,7 @@ export function EditorApp() {
     scene.objects[0]?.id ?? ""
   );
   const [selectedRigTarget, setSelectedRigTarget] = useState<"camera" | "light" | "camera-target" | null>(null);
+  const [editorControlMode, setEditorControlMode] = useState<"pov" | "object">("pov");
   const [statusMessage, setStatusMessage] = useState("準備完了");
   const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
@@ -1774,6 +1775,20 @@ export function EditorApp() {
         return;
       }
 
+      if (event.key === " ") {
+        event.preventDefault();
+        setEditorControlMode((current) => {
+          const nextMode = current === "pov" ? "object" : "pov";
+          setStatusMessage(
+            nextMode === "pov"
+              ? "POVモード: 見ているカメラマンを操作"
+              : "OBJECTモード: 別カメラマン視点で対象を選択"
+          );
+          return nextMode;
+        });
+        return;
+      }
+
       if (!event.metaKey && !event.ctrlKey && !event.altKey) {
         const key = event.key.toLowerCase();
         if (key === "w" || key === "a" || key === "s" || key === "d") {
@@ -2093,6 +2108,7 @@ export function EditorApp() {
                 rotateAxis={rotateAxis}
                 previewExposure={previewExposure}
                 syncCameraViewKey={syncCameraViewKey}
+                editorControlMode={editorControlMode}
                 editorMode
                 onCameraInfoChange={handleCameraInfoChange}
                 onCameraTransformChange={handleCameraTransformChange}
@@ -2800,6 +2816,8 @@ export function EditorApp() {
         <span>選択中: {selectedRigTarget ?? (selectedPlacementId || "none")}</span>
         <span>履歴: {historyPast.length} / redo {historyFuture.length}</span>
         <span>Grid: 1 unit snap</span>
+        <span>Mode: {editorControlMode === "pov" ? "POV" : "OBJECT"}</span>
+        <span>Space: POV/OBJECT</span>
         <span>WASD: カメラマン移動</span>
         <span>Route: {window.location.pathname}</span>
       </section>

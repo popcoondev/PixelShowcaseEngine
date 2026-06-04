@@ -874,6 +874,64 @@ body {
   grid-row: 3;
 }
 
+.viewport-reticle {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  z-index: 4;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.viewport-reticle::before,
+.viewport-reticle::after,
+.viewport-reticle span::before,
+.viewport-reticle span::after {
+  content: "";
+  position: absolute;
+  background: rgba(248, 241, 221, 0.72);
+}
+
+.viewport-reticle::before,
+.viewport-reticle::after {
+  left: 50%;
+  width: 1px;
+  height: 7px;
+  transform: translateX(-50%);
+}
+
+.viewport-reticle::before {
+  top: 0;
+}
+
+.viewport-reticle::after {
+  bottom: 0;
+}
+
+.viewport-reticle span::before,
+.viewport-reticle span::after {
+  top: 50%;
+  width: 7px;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.viewport-reticle span::before {
+  left: 0;
+}
+
+.viewport-reticle span::after {
+  right: 0;
+}
+
+.viewport-reticle-object::before,
+.viewport-reticle-object::after,
+.viewport-reticle-object span::before,
+.viewport-reticle-object span::after {
+  background: rgba(241, 200, 123, 0.92);
+}
+
 .viewport-selection-overlay {
   position: absolute;
   left: 18px;

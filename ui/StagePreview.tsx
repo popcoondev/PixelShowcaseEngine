@@ -31,6 +31,7 @@ interface StagePreviewProps {
   rotateAxis?: "x" | "y" | "z";
   previewExposure?: number;
   syncCameraViewKey?: number;
+  editorControlMode?: "pov" | "object";
   editorMode?: boolean;
   onCameraInfoChange?: (info: {
     azimuthDeg: number;
@@ -68,6 +69,7 @@ export function StagePreview({
   rotateAxis = "y",
   previewExposure = 1.35,
   syncCameraViewKey = 0,
+  editorControlMode = "pov",
   editorMode = false,
   onCameraInfoChange,
   onCameraTransformChange
@@ -113,6 +115,7 @@ export function StagePreview({
         dragAxis,
         transformMode,
         rotateAxis,
+        editorControlMode,
         previewExposure,
         editorMode,
         onCameraInfoChange,
@@ -180,6 +183,7 @@ export function StagePreview({
         dragAxis,
         transformMode,
         rotateAxis,
+        editorControlMode,
         previewExposure,
         editorMode,
         onCameraInfoChange,
@@ -202,6 +206,7 @@ export function StagePreview({
     activeShotId,
     dragAxis,
     editorMode,
+    editorControlMode,
     onBeginDragPlacement,
     onCameraInfoChange,
     onCameraTransformChange,
@@ -237,6 +242,18 @@ export function StagePreview({
       ) : null}
 
       <div ref={mountRef} className="stage-canvas">
+        {editorMode ? (
+          <div
+            className={
+              editorControlMode === "object"
+                ? "viewport-reticle viewport-reticle-object"
+                : "viewport-reticle"
+            }
+            aria-hidden="true"
+          >
+            <span />
+          </div>
+        ) : null}
         {editorMode && !compact && (selectedRigTarget === "camera" || selectedRigTarget === "camera-target") && onNudgeCameraTarget ? (
           <div className="camera-target-overlay">
             <span className="panel-label">見る先</span>

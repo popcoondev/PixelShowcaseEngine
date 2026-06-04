@@ -118,6 +118,7 @@ interface StagePreviewInteractions {
   dragAxis?: "free" | "x" | "y" | "z";
   transformMode?: "move" | "rotate";
   rotateAxis?: "x" | "y" | "z";
+  editorControlMode?: "pov" | "object";
   previewExposure?: number;
   editorMode?: boolean;
   onCameraInfoChange?: (info: {
@@ -717,6 +718,8 @@ export function createStagePreview(
   let dragStartClientY = 0;
   let pressClientX = 0;
   let pressClientY = 0;
+  let lastLookClientX: number | null = null;
+  let lastLookClientY: number | null = null;
   const dragThreshold = 6;
   let currentSceneDefinition = sceneDefinition;
   let currentShot = shot;
@@ -846,6 +849,67 @@ export function createStagePreview(
     controls.mouseButtons.LEFT = shiftPressed ? MOUSE.PAN : MOUSE.ROTATE;
     controls.mouseButtons.MIDDLE = MOUSE.DOLLY;
     controls.mouseButtons.RIGHT = shiftPressed ? MOUSE.ROTATE : MOUSE.PAN;
+  };
+
+  const rotateVisiblePovFromPointer = (event: PointerEvent) => {
+    if (!currentInteractions.editorMode || !currentInteractions.editorControlMode) {
+      return false;
+    }
+    if (
+      pressedPlacementId ||
+      draggingPlacementId ||
+      pressedRigTarget ||
+      draggingRigTarget ||
+      gizmoDragging
+    ) {
+      return false;
+    }
+    if (lastLookClientX === null || lastLookClientY === null) {
+      lastLookClientX = event.clientX;
+      lastLookClientY = event.clientY;
+      return true;
+    }
+
+    const deltaX = event.clientX - lastLookClientX;
+    const deltaY = event.clientY - lastLookClientY;
+    lastLookClientX = event.clientX;
+    lastLookClientY = event.clientY;
+
+    if (Math.abs(deltaX) + Math.abs(deltaY) < 0.1) {
+      return true;
+    }
+
+    const direction = new Vector3();
+    camera.getWorldDirection(direction);
+    const lookDistance = Math.max(
+      24,
+      camera.position.distanceTo(
+        controls ? controls.target : resolveFocusPosition(currentSceneDefinition, currentShot)
+      )
+    );
+    const sensitivity = 0.0042;
+    const yaw = Math.atan2(direction.x, direction.z) - deltaX * sensitivity;
+    const currentPitch = Math.asin(Math.max(-0.98, Math.min(0.98, direction.y)));
+    const pitch = Math.max(
+      MathUtils.degToRad(-68),
+      Math.min(MathUtils.degToRad(68), currentPitch + deltaY * sensitivity)
+    );
+    const nextDirection = new Vector3(
+      Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      Math.cos(yaw) * Math.cos(pitch)
+    ).normalize();
+    const nextTarget = camera.position.clone().add(nextDirection.multiplyScalar(lookDistance));
+
+    camera.lookAt(nextTarget);
+    if (controls) {
+      controls.target.copy(nextTarget);
+      controls.update();
+    }
+    emitCameraInfo();
+    emitCameraTransform();
+    composer.render();
+    return true;
   };
 
   if (controls) {
@@ -1310,6 +1374,11 @@ export function createStagePreview(
     raycaster.setFromCamera(pointer, camera);
   };
 
+  const updateRaycasterFromCenter = () => {
+    pointer.set(0, 0);
+    raycaster.setFromCamera(pointer, camera);
+  };
+
   const selectPlacement = (placementId: string) => {
     currentInteractions.onSelectPlacement?.(placementId);
     for (const [id, root] of interactiveRoots) {
@@ -1327,6 +1396,10 @@ export function createStagePreview(
       syncCameraMouseBindings(true);
       return;
     }
+    if (currentInteractions.editorControlMode !== "object") {
+      return;
+    }
+    updateRaycasterFromCenter();
     const intersections = raycaster.intersectObjects(
       [...interactiveRoots.values(), ...editorOverlayGroup.children],
       true
@@ -1396,6 +1469,16 @@ export function createStagePreview(
 
   const onPointerMove = (event: PointerEvent) => {
     if (gizmoDragging) {
+      return;
+    }
+
+    if (
+      !pressedPlacementId &&
+      !draggingPlacementId &&
+      !pressedRigTarget &&
+      !draggingRigTarget &&
+      rotateVisiblePovFromPointer(event)
+    ) {
       return;
     }
 
@@ -1511,6 +1594,8 @@ export function createStagePreview(
     draggingPlacementId = null;
     draggingRigTarget = null;
     dragStartPosition = null;
+    lastLookClientX = null;
+    lastLookClientY = null;
     if (controls) {
       controls.enabled = true;
     }
